@@ -1,14 +1,14 @@
-# CRE Billionaire PWA (v26)
+# CRE Billionaire PWA (v27)
 
-The v26 build (stamp 26.11.30 0257hrs) as an installable Progressive Web App.
-`index.html` is the delivered v26 standalone plus PWA wiring only (manifest
+The v27 build (stamp 26.12.01 0412hrs) as an installable Progressive Web App.
+`index.html` is the delivered v27 standalone plus PWA wiring only (manifest
 link, theme colour, favicon, service-worker registration). The delivered game
-file in `~/workspace/your_files/cre-billionaire-v26/` is untouched.
+file in `~/workspace/your_files/cre-billionaire-v27/` is untouched.
 
 ## Run it locally
 
 ```sh
-cd cre-billionaire-pwa-v26
+cd cre-billionaire-pwa-v27
 python3 -m http.server 8931
 # open http://localhost:8931/
 ```
@@ -21,12 +21,12 @@ to be installable on a phone (see PLAY-STORE-PATH.md).
 
 - `index.html` — the game
 - `manifest.webmanifest` — app name, icons, colours, start URL
-- `sw.js` — offline cache (cache name `cre-billionaire-v26`)
+- `sw.js` — offline cache (cache name `cre-billionaire-v27`)
 - `icon-192.png`, `icon-512.png`, `icon-512-maskable.png` — app icons
 - `favicon.ico` — browser tab icon
 - `PLAY-STORE-PATH.md` — the road from this PWA to Google Play
 
-## Verified 30 Nov 2026
+## Verified 1 Dec 2026
 
 Headless Chrome, phone viewport (390×844): page title, game UI present,
 manifest valid, 512 icon fetchable, service worker registered and active,

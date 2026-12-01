@@ -2,23 +2,23 @@
 
 ## What this package is
 
-The v26 build (stamp 26.11.30 0257hrs) as an installable Progressive Web App. The
+The v27 build (stamp 26.12.01 0412hrs) as an installable Progressive Web App. The
 game file itself is untouched apart from five small PWA additions in this copy:
 a manifest link, a theme colour, a favicon, and service-worker registration.
-Everything else is the delivered v26 standalone, byte for byte.
+Everything else is the delivered v27 standalone, byte for byte.
 
 **Files in this folder**
 
 | File | What it is |
 |---|---|
-| `index.html` | The v26 game + PWA wiring (1,238,077 bytes) |
+| `index.html` | The v27 game + PWA wiring (1,306,012 bytes) |
 | `manifest.webmanifest` | App name, icons, colours, start URL |
 | `sw.js` | Offline cache — the whole game works with no connection after first visit |
 | `icon-192.png`, `icon-512.png` | App icons (royal blue, gold $, skyline) |
 | `icon-512-maskable.png` | Maskable icon for Android adaptive icons |
 | `favicon.ico` | Browser tab icon |
 
-**Verified 30 Nov 2026** (headless Chrome, phone viewport, local server): page
+**Verified 1 Dec 2026** (headless Chrome, phone viewport, local server): page
 title, game UI, manifest parses, 512 icon fetchable, service worker registered
 and active, offline reload serves the game, zero console/page/request errors —
 7/7 checks.
@@ -37,7 +37,7 @@ plain HTTP, except on localhost). Once it is hosted:
 
 Your bar for the game has always been a commercially-released, for-profit
 Android Google Play game. The PWA above is step 1. The rest of the road,
-current as of 30 Nov 2026:
+current as of 1 Dec 2026:
 
 1. **PWA — done.** HTTPS + manifest + service worker + 512 px icon. This package.
 2. **Package it as a Trusted Web Activity (TWA).** Google's official route for
@@ -63,15 +63,17 @@ current as of 30 Nov 2026:
 - **HTTPS hosting + a domain.** The TWA needs a public URL, and
   `assetlinks.json` lives on that domain. (This is also what the PWA needs to
   be installable on your phone.)
-- **Local auto-save.** The game currently saves via downloadable `.txt` files.
-  On a phone that is clunky — an autosave to local storage would be needed for
-  a good app experience. This was flagged in the original UI review.
+- **Local auto-save — DONE in v27.** The game now auto-saves to localStorage
+  (single slot `creBillionaire.autosave`, written at every month boundary and
+  whenever the app is backgrounded or closed, with a Resume / Start fresh
+  prompt on a fresh load). The manual `.txt` save/load still works. This was
+  flagged in the original UI review and is now delivered.
 - **Store assets.** Feature graphic, phone screenshots, privacy policy,
   description, Data safety form.
 - **The closed test.** 12 testers for 14 days, if the developer account is a
   new personal one.
 
-## Sources (checked 30 Nov 2026)
+## Sources (checked 30 Nov 2026; auto-save item updated 1 Dec 2026)
 
 - https://progressivewebapps.com/installation/app-stores/
 - https://www.mobiloud.com/blog/publishing-pwa-app-store/
