@@ -2,16 +2,16 @@
 
 ## What this package is
 
-The v28 build (stamp 26.12.01 1405hrs) as an installable Progressive Web App. The
+The v29 build (stamp 26.12.02 0529hrs) as an installable Progressive Web App. The
 game file itself is untouched apart from five small PWA additions in this copy:
 a manifest link, a theme colour, a favicon, and service-worker registration.
-Everything else is the delivered v28 standalone, byte for byte.
+Everything else is the delivered v29 standalone, byte for byte.
 
 **Files in this folder**
 
 | File | What it is |
 |---|---|
-| `index.html` | The v28 game + PWA wiring (1,313,040 bytes) |
+| `index.html` | The v29 game + PWA wiring (1,356,062 bytes) |
 | `manifest.webmanifest` | App name, icons, colours, start URL |
 | `sw.js` | Offline cache — the whole game works with no connection after first visit |
 | `icon-192.png`, `icon-512.png` | App icons (royal blue, gold $, skyline) |
