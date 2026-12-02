@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Who wants to be a real estate billionaire?</title>
   <link rel="icon" href="favicon.ico">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0b101b">
@@ -11,14 +12,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script>
-    // PWA: register the offline service worker (v27 build).
+    // PWA: register the offline service worker (v28 build).
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js').catch(function (e) { console.warn('SW registration failed:', e); });
       });
     }
   </script>
-  <title>Who wants to be a real estate billionaire?</title>
   <style>
 /* =========================================================================
        MODULE 0: THEME TOKENS & MODERN FINANCIAL TERMINAL UI STYLES
@@ -711,12 +711,30 @@
     .home-hero h3 { margin-bottom: 2px; }
     .home-inspire { font-size: 14px; margin: 2px 0 8px; }
 
+    /* --- Layout Revision v28 (01-Dec-2026) — Map toolbar rework + viewport-height fix. See README.md. --- */
+    /* A7: the floating map toolbar stretches nearly full width (was max-width calc(100% - 76px), leaving 76px clear for the pegman — the pegman sits mid-map, the toolbar sits at the top, so the clearance is unneeded). */
+    .map-toolbar { left: 8px; right: 8px; max-width: calc(100% - 16px); }
+    /* A6 (probe-found, v28): the toolbar's z-index rises 12 -> 20 so its dropdown menus paint ABOVE the inspector card (#side, z-index 15). The menus live inside the toolbar's stacking context (the toolbar is position:absolute with a z-index, so a menu's own z-index:40 is confined to it), and with six items the Misc Options menu now reaches down to where the floating inspector sits — the 6th item (Navigation Option) was unclickable where the two overlapped (the inspector, z-index 15, painted above the whole toolbar at z-index 12). 20 still sits below the modal (50), toast (60), ticker/bottom bar (45) and the dragging pegman (30); the hover tip (20) wins ties by later DOM order. */
+    .map-toolbar { z-index: 20; }
+    /* A1: the Overlay select is halved — fixed 105px, exactly half its measured v27.1 width of 210px at 390x844 (Playwright diag_v28_ov.js on the delivered v27.1 standalone). The longest option text also shortens in v28 ("Demand Proximity & Location Score" -> "Demand Drivers"), so the natural width would have shrunk anyway; the explicit 105px pins the halving. The closed select truncates long values; the open picker still shows the full option text. */
+    #t-map .map-toolbar #ov { width: 105px; min-width: 105px; max-width: 105px; }
+    /* A8: smaller toolbar type and padding — 14px -> 12px, padding 8px 10px -> 6px 8px. The 44px touch-target floor (v20 rule) is UNCHANGED: min-height stays 44px on every toolbar button/select/label, so nothing shrinks below the standing 44px minimum. */
+    .map-toolbar { font-size: 12px; }
+    .map-toolbar button, .map-toolbar select { min-height: 44px; font-size: 12px; padding: 6px 8px; }
+    .map-toolbar label { font-size: 12px; min-height: 44px; }
+    /* A9: the Legend dropdown (the 7 generator-type chips moved out of the inline legend bar above the map into a "Legend" menu in the toolbar — same open/close pattern as View / Misc Options / Zoom). The chips are informational, not tappable controls, so the 44px rule does not apply to them. */
+    .legend-wrap { position: relative; display: inline-flex; }
+    .legend-menu { left: 0; right: auto; }
+    .legend-menu .leg-chip { justify-content: flex-start; }
+    /* B11: the map fills the tab on any phone height. Root cause (v27.1 probe): a stale pre-v20 rule capped .map-wrap at 260px on <=480px screens, so the map stopped 260px tall and the rest of the tab was blank (244px at 390x844, 368px at 430x932). The cap is removed here; fitMapHeight() in 06-module.js additionally pins #t-map to the measured space between the section top and the ticker bar (window height minus header and bottom bar — never a hardcoded phone height), re-run on resize / orientation change / header resize / map-tab show. */
+    #t-map .map-wrap { max-height: none; }
+    #t-map canvas#cv { max-height: none; }
+
 </style>
 </head>
 <body>
   <h2 style="margin:4px 4px 8px;display:flex;align-items:center;gap:8px">
     <span>🏙️ Who wants to be a real estate billionaire?</span>
-    <span class="mut" style="font-weight:500">True 3D Institutional Multifamily &amp; Urban Development Terminal</span>
   </h2>
   <div class="card" id="hdr"></div>
   <input type="file" id="lf" accept=".txt,.json" hidden>
@@ -727,30 +745,30 @@
 
   <!-- Map Tab -->
   <section id="t-map">
-    <!-- High-Contrast Map Legend Bar -->
-    <div class="legend-bar legend-chips">
-      <span class="leg-chip" title="Office — Teal Spire"><span class="swatch" style="background:#0d9488"></span>🏢 Office</span>
-      <span class="leg-chip" title="Industrial — Amber Sawtooth"><span class="swatch" style="background:#f59e0b"></span>🏭 Industrial</span>
-      <span class="leg-chip" title="Civic / Hospital — Violet Dome"><span class="swatch" style="background:#a855f7"></span>🏛️ Civic / Hospital</span>
-      <span class="leg-chip" title="Retail — Rose Awning"><span class="swatch" style="background:#f43f5e"></span>🛍️ Retail</span>
-      <span class="leg-chip" title="Land (Vacant Owned)"><span class="swatch" style="background:#fbbf24;border-style:dashed"></span>🟨 Land</span>
-      <span class="leg-chip" title="Air Rights (+FAR)"><span class="swatch" style="background:#10b981"></span>➕ FAR</span>
-      <span class="leg-chip" title="Maturity / Distress"><span class="swatch" style="background:#ef4444"></span>⚠ Distress</span>
-    </div>
-
     <div class="map-wrap">
       <div class="row map-toolbar">
         Overlay:
         <select id="ov">
-          <option value="std">Standard + Badges</option>
-          <option value="loc">Demand Proximity &amp; Location Score</option>
+          <option value="std">Standard</option>
+          <option value="loc">Demand Drivers</option>
           <option value="cap">Cap Rate Heatmap</option>
           <option value="vac">Vacancy Heatmap</option>
           <option value="yb">Year Built Heatmap</option>
-          <option value="air">Air Rights &amp; Zoning (+FAR)</option>
+          <option value="air">Air Rights</option>
         </select>
-        <label style="display:inline-flex;align-items:center;gap:4px;font-size:14px"><input type="checkbox" id="markersTgl" checked> Other Markers</label>
-        <label style="display:inline-flex;align-items:center;gap:4px;font-size:14px"><input type="checkbox" id="ownerMarkersTgl" checked> Owner Markers</label>
+        <label style="display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="markersAllTgl" checked> Markers</label>
+        <span class="legend-wrap">
+          <button class="g" id="legendBtn" aria-haspopup="true" aria-expanded="false">Legend ▼</button>
+          <span class="more-menu legend-menu" id="legendMenu" hidden>
+            <span class="leg-chip" title="Office — Teal Spire"><span class="swatch" style="background:#0d9488"></span>🏢 Office</span>
+            <span class="leg-chip" title="Industrial — Amber Sawtooth"><span class="swatch" style="background:#f59e0b"></span>🏭 Industrial</span>
+            <span class="leg-chip" title="Civic / Hospital — Violet Dome"><span class="swatch" style="background:#a855f7"></span>🏛️ Civic / Hospital</span>
+            <span class="leg-chip" title="Retail — Rose Awning"><span class="swatch" style="background:#f43f5e"></span>🛍️ Retail</span>
+            <span class="leg-chip" title="Land (Vacant Owned)"><span class="swatch" style="background:#fbbf24;border-style:dashed"></span>🟨 Land</span>
+            <span class="leg-chip" title="Air Rights (+FAR)"><span class="swatch" style="background:#10b981"></span>➕ FAR</span>
+            <span class="leg-chip" title="Maturity / Distress"><span class="swatch" style="background:#ef4444"></span>⚠ Distress</span>
+          </span>
+        </span>
         <span class="view-wrap">
           <button class="g" id="viewBtn" aria-haspopup="true" aria-expanded="false">View ▼</button>
           <span class="more-menu view-menu" id="viewMenu" hidden>
@@ -765,9 +783,10 @@
             <button class="g" id="sbtn" onclick="toggleSfx()">SFX: on</button>
             <button class="g" id="dayBtn" onclick="toggleDayNight()">Day/night cycle: on</button>
             <button class="g" id="trafficBtn">Traffic: on</button>
+            <button class="g" id="orbitBtn">Auto-orbit: off</button>
+            <button class="g" id="navOptBtn" onclick="navOpt()">Navigation Option</button>
           </span>
         </span>
-        <button class="g" id="orbitBtn">Auto-orbit: off</button>
         <span class="zoom-wrap">
           <button class="g" id="zoomBtn" aria-haspopup="true" aria-expanded="false">Zoom 1.5×</button>
           <span class="more-menu zoom-menu" id="zoomMenu" hidden>
@@ -784,7 +803,6 @@
           </span>
         </span>
         <button class="g" id="fpsBtn" onclick="fpsToggle()">FPS: off</button><span id="fpsRead" hidden style="font-size:13px">— fps</span>
-        <button class="g" onclick="navOpt()">Navigation Option</button>
       </div>
       <canvas id="cv" width="960" height="680"></canvas>
       <div id="hoverTip" class="hover-tip" hidden></div>
@@ -5631,11 +5649,13 @@ function monthly() {
   let hoverTile = null;
   // v16 workstream D: the old single markers toggle
   // (the old flag) is split in two, both default ON. SHOW_OTHER_MARKERS
-  // (checkbox #markersTgl, relabelled "Other Markers") controls the
+  // (v28: driven by the single combined "Markers" checkbox
+  // #markersAllTgl, together with SHOW_OWNER_MARKERS) controls the
   // metric pills: cap rate, vacancy, year built, air rights (+FAR),
   // delivery dates, loan-maturity/distress warnings, the high-tilt
   // unit-count marker and the demand-generator badges. SHOW_OWNER_MARKERS
-  // (checkbox #ownerMarkersTgl, "Owner Markers") controls the ownership
+  // (v28: same combined "Markers" checkbox #markersAllTgl — one control
+  // flips both flags together, both default ON) controls the ownership
   // pills: the "YOU · Nu" pill, the "AI · Nu" pill (coloured by the
   // owner's colour) and the "YOUR LAND" vacant-land marker. General Public
   // buildings show NO Owner Marker — absence of a marker means GP.
@@ -5916,6 +5936,43 @@ function monthly() {
       if (cv && cv.parentNode) new ResizeObserver(() => { if (resizeRenderer()) draw(); }).observe(cv.parentNode);
     }
     window.addEventListener('resize', () => { if (resizeRenderer()) draw(); });
+  }
+
+  // v28 B: fit the map to the actual device height. The v20 full-bleed
+  // layout already flexes #t-map between the header and the ticker, but
+  // a stale pre-v20 rule capped .map-wrap at 260px on <=480px screens
+  // (game.css ~444), so on phones the map stopped 260px tall and the
+  // rest of the tab was blank (244px at 390x844, 368px at 430x932 in the
+  // v27.1 probe). The CSS cap is removed in the v28 block; this is the
+  // runtime half: it measures the space between the top of #t-map and
+  // the top of #tickerBar (window height minus header and bottom bar —
+  // never a hardcoded phone height) and pins #t-map to exactly that
+  // height, so the map fills to the bottom bar on ANY phone height.
+  // Re-run on window resize / orientation change, when the header
+  // resizes (the +/- expander, via ResizeObserver on #hdr) and whenever
+  // the map tab becomes visible (MutationObserver on #t-map's hidden
+  // attribute). The WebGL buffer still follows the container via
+  // resizeRenderer()/wireResize(). Headless probes verify the sizing
+  // mechanism only — device confirmation on Yang's S25 is still needed.
+  function fitMapHeight() {
+    try {
+      const tm = $('t-map'), tk = $('tickerBar');
+      if (!tm || !tk || tm.hidden) return;
+      const avail = tk.getBoundingClientRect().top - tm.getBoundingClientRect().top;
+      if (avail > 50) tm.style.height = avail + 'px';
+    } catch (e) { /* never break the game for a sizing nicety */ }
+  }
+  {
+    window.addEventListener('resize', fitMapHeight);
+    window.addEventListener('orientationchange', fitMapHeight);
+    if (typeof ResizeObserver !== 'undefined') {
+      const hd = $('hdr');
+      if (hd) new ResizeObserver(() => { fitMapHeight(); }).observe(hd);
+    }
+    if (typeof MutationObserver !== 'undefined') {
+      const tm0 = $('t-map');
+      if (tm0) new MutationObserver(() => { fitMapHeight(); }).observe(tm0, { attributes: true, attributeFilter: ['hidden'] });
+    }
   }
 
   // Camera from the viewport state V, derived from the same pj() math so
@@ -6995,7 +7052,7 @@ function monthly() {
   // distinct building forms/designs. The Other Marker badges (OFF / IND
   // / RET / CIV) continue to identify the type in the normal view, which
   // is why the type colours are no longer needed there. Under the loc
-  // overlay ("Demand Proximity & Location Score") they take their
+  // overlay ("Demand Drivers") they take their
   // GEN_META type colours again (teal / amber / purple / rose), so the
   // demand shading is visible. Multifamily buildings are NOT changed by
   // this — they keep their design-based colours and owner accents (v16
@@ -7751,15 +7808,17 @@ function monthly() {
     };
   }
 
-  // v16 D: marker toggle wiring (checkboxes next to the #ov overlay
-  // select in index.html). "Other Markers" (#markersTgl) and "Owner
-  // Markers" (#ownerMarkersTgl) flip their own flag independently;
-  // flipping either re-renders so markers show/hide immediately.
+  // v28 A5: marker toggle wiring — ONE combined "Markers" checkbox
+  // (#markersAllTgl, next to the #ov overlay select in index.html,
+  // default ON) replaces the two separate "Other Markers" and
+  // "Owner Markers" toggles (their ids are gone from index.html).
+  // It flips BOTH flags together (the flags stay separate internally
+  // — updateMarkers()/buildSig() still read them independently — so
+  // the combined control keeps them in sync); flipping it re-renders
+  // so markers show/hide immediately.
   {
-    const mt = $('markersTgl');
-    if (mt) mt.onchange = () => { SHOW_OTHER_MARKERS = !!mt.checked; draw(); };
-    const ot = $('ownerMarkersTgl');
-    if (ot) ot.onchange = () => { SHOW_OWNER_MARKERS = !!ot.checked; draw(); };
+    const mt = $('markersAllTgl');
+    if (mt) mt.onchange = () => { SHOW_OTHER_MARKERS = !!mt.checked; SHOW_OWNER_MARKERS = !!mt.checked; draw(); };
   }
 
   // v19 H: Day/night cycle toggle (lives in the Misc Options
@@ -7774,22 +7833,43 @@ function monthly() {
     draw();
   }
   // v19 H: Misc Options dropdown wiring (Music / SFX / Day-night /
-  // Traffic), following the Zoom dropdown pattern in this same block:
-  // the button toggles the menu, outside click / Escape closes it.
+  // Traffic; v28: Auto-orbit + Navigation Option join the menu),
+  // following the Zoom dropdown pattern in this same block: the
+  // button toggles the menu, outside click / Escape closes it.
   // Toggling an item does NOT close the menu, so the player can see
-  // the item's updated state label.
+  // the item's updated state label. EXCEPTION (v28): Navigation
+  // Option opens a modal, so tapping it DOES close the menu — the
+  // listener below runs after the inline onclick="navOpt()".
   {
     const mb = $('miscBtn'), mm = $('miscMenu');
     if (mb && mm) {
       const close = () => { mm.hidden = true; mb.setAttribute('aria-expanded', 'false'); };
+      const nb = $('navOptBtn');
+      if (nb) nb.addEventListener('click', () => { close(); });
       mb.onclick = e => { e.stopPropagation(); mm.hidden = !mm.hidden; mb.setAttribute('aria-expanded', String(!mm.hidden)); };
       document.addEventListener('click', e => { if (!mm.hidden && !e.target.closest('.misc-wrap')) close(); });
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && !mm.hidden) close(); });
     }
   }
-  // v13: Auto-orbit / Traffic buttons on the SFX toolbar row. Each
-  // toggle updates its own label to show state. Both work through the
-  // existing viewport state V.
+  // v13: Auto-orbit / Traffic toggles. Each toggle updates its own
+  // label to show state. Both work through the existing viewport
+  // state V. v28: Auto-orbit moved INTO the Misc Options dropdown
+  // (same id #orbitBtn, same label) — it is no longer a standalone
+  // toolbar button; Traffic was already in the dropdown (v19 H).
+  // v28: Legend dropdown wiring (the 7 generator-type chips moved
+  // out of the inline legend bar into a "Legend" menu in the
+  // toolbar) — same open/close pattern as View / Misc / Zoom. The
+  // chips are informational only, so clicking one does NOT close
+  // the menu (and no chip has a click handler).
+  {
+    const lb = $('legendBtn'), lm = $('legendMenu');
+    if (lb && lm) {
+      const close = () => { lm.hidden = true; lb.setAttribute('aria-expanded', 'false'); };
+      lb.onclick = e => { e.stopPropagation(); lm.hidden = !lm.hidden; lb.setAttribute('aria-expanded', String(!lm.hidden)); };
+      document.addEventListener('click', e => { if (!lm.hidden && !e.target.closest('.legend-wrap')) close(); });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && !lm.hidden) close(); });
+    }
+  }
   // v16 F: Zoom dropdown (replaces the old - / + buttons, whose wiring
   // is removed): the "Zoom <level>×" button opens a .more-menu dropdown
   // (same pattern as the View menu in 08-module.js) with preset levels
@@ -9393,7 +9473,7 @@ function monthly() {
     { id: 'auction-hunter', name: 'Auction Hunter', req: 'Win your first foreclosure auction.' },
     { id: 'billionaire', name: 'Billionaire', req: 'Reach $1,000,000,000 PERSONAL net worth — the billionaire win (the game continues past $1B).' }, // v24: personal net worth is the win metric; v27: the win no longer stops the game
     { id: 'nw-10b', name: '$10 Billion Club', req: 'Reach $10,000,000,000 PERSONAL net worth.' }, // v27: same pattern as the $10M/$100M/$1B clubs
-    { id: 'portfolio-100', name: 'Portfolio of One Hundred', req: 'Own 100 properties (buildings only — vacant land does not count).' }, // v27: same counting rule as Portfolio of Ten
+    { id: 'portfolio-100', name: 'Portfolio of One Hundred', req: 'Own 100 completed properties (buildings only — vacant land does not count).' }, // v27.1: COMPLETED buildings only — Yang's decision (01 Dec 2026); deliberately DIFFERENT from Portfolio of Ten, which keeps its completed-or-under-construction rule
     { id: 'mega-development', name: 'Mega Development', req: 'Complete a single development of 1,000+ units.' }, // v27: a delivered building with 1,000+ units (see the feasibility note in the spec — achievable only via repeated upzoning)
     { id: 'acquire-competitor', name: 'Acquire a Competitor', req: 'Your company acquires another company via LBO or merger.' }, // v27: the Player-controlled company as acquirer; a CEO-seat takeover alone does not count
     { id: 'largest-company', name: 'Largest Real Estate Company', req: 'Your company becomes the largest by net worth (rank #1).' }, // v27: rank #1 by company NW, the Competitors leaderboard's headline measure
@@ -9419,7 +9499,7 @@ function monthly() {
     if (v >= 1e9) unlockAch('billionaire');
     if (v >= 1e10) unlockAch('nw-10b'); // v27: $10 Billion Club — same pattern as the money clubs
     if (ctrlMine().length >= 10) unlockAch('portfolio-10'); // v27 B: was mine()
-    if (ctrlMine().length >= 100) unlockAch('portfolio-100'); // v27: same counting rule as Portfolio of Ten (all buildings in S.b, including under construction; vacant land does not count)
+    if (built(ctrlMine()).length >= 100) unlockAch('portfolio-100'); // v27.1: COMPLETED buildings only — Yang's decision (01 Dec 2026). built() filters !b.done (b.done is the delivery month while under construction, 0 once delivered, 04:1761). Deliberately DIFFERENT from Portfolio of Ten above, which keeps its completed-or-under-construction rule. Vacant land never counts (land lives in S.land, not S.b)
     if (S.ctrl) { // v27: the two company-rank badges — only while the Player controls a company
       const rivals = coIds().filter(id => id !== S.ctrl && !isDelisted(id));
       if (rivals.length > 0 && rivals.every(id => coNW(S.ctrl) > coNW(id))) unlockAch('largest-company'); // strictly the largest by company NW (rank #1)
