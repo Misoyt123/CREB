@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script>
-    // PWA: register the offline service worker (v30 build).
+    // PWA: register the offline service worker (v31 build).
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js').catch(function (e) { console.warn('SW registration failed:', e); });
@@ -383,6 +383,9 @@
       padding: 16px;
       z-index: 50;
     }
+    #modal.chart-full #mc { max-width: min(1100px, 96vw); width: 96vw; max-height: 92vh; } /* v31 item 1: the 30-year price chart opens in a FULL-WINDOW popup */
+    .mini { min-width: 28px; height: 28px; padding: 0 8px; font-size: 16px; line-height: 1; border-radius: 6px; background: #1e293b; color: #e2e8f0; border: 1px solid #475569; cursor: pointer; } /* v31 J14: up/down mini buttons for unbounded numeric inputs */
+    .mini:active { background: #334155; }
     #modal[hidden] { display: none; }
     #mc {
       background: #131b2e;
@@ -891,8 +894,9 @@
   <div id="tickerBar">
     <span id="tickerLine" class="mut">No events yet.</span>
     <span class="ticker-btns">
-      <button class="g" id="tickerExpandBtn" onclick="toggleTickerExpand()" aria-label="Expand news to 5 lines">+</button>
-      <button class="g" id="tickerFullBtn" onclick="showNewsTab()" aria-label="Open the last 5 years of news">++</button>
+        <button class="g" id="tickerExpandBtn" onclick="toggleTickerExpand()" aria-label="Show or hide recent news">+</button>
+        <button class="g" id="tickerFullBtn" onclick="showNewsTab()" aria-label="Open the full News page">++</button>
+      <button class="g" id="tickerBackBtn" onclick="backFromNews()" hidden aria-label="Back to previous tab">−</button>
     </span>
   </div>
   <div id="tickerExpanded" class="card" hidden>
@@ -1188,7 +1192,7 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
   let mktSel = 'p', mktShares = 1000, mktAmt = 10000, pLoanAmt = 1000000, pRepayAmt = 500000, divPctInput = 10; // v24: Stock Market tab inputs (company, shares, $ amount, personal borrow/repay, dividend payout %)
 let coTrSel = 'c0', coTrShares = 10000, maSel = '', newCoNW = 5000000, newCoPct = 20, newCoName = ''; // v25: Stock Market inputs (company-trade target/shares, M&A target, new-company NW / contribution % / name)
 let buyEntity = 'me', buyTarget = 'p', buySeller = 'gp', buySharesIn = 1000, buyAmtIn = 10000, sellSel = 'p', sellSharesIn = 1000, sellAmtIn = 10000, shSel = 'p', finSumTab = 'personal', finLoansOpen = true, eqSharesIn = 10000, eqAmtIn = 100000, eqCeoSharesIn = 10000, eqCeoAmtIn = 100000; // v26: 3-step buy flow (buyer/target/seller + shares/$), sell target, shareholder-list company, Finance summary sub-tab, Recourse Loans open state, equity-raise inputs (GP + CEO)
-let tradeAction = 'buy', mktPg = 0, hnwiPg = 0, finPg = 0, rankPg = 0, rankSub = 'companies', specDivPctInput = 10, histPg = 0, analystPg = 0, lbPg = 0, pfHoldPg = 0, econStatsPg = 0; // v29: unified Trade card action (buy/sell), wide-table page toggles (Stock Market / HNWI / Finance IS / Competitor IS — first column frozen (sticky) on every page), Competitor Companies/Persons sub-tab, special-dividend input (% of share price, max 20). v29 FIX (verifier-found): analystPg (Analyst coverage was unpaged, 641px), lbPg (leaderboard, 583px), pfHoldPg (Finance portfolio holdings, 566px), econStatsPg (Econ Current Macroeconomic Statistics, 1,816px — paged by ROWS, 15 + 15); the market table is now 3 pages (its page 2 was 818px) and the history table 3 pages (its page 2 was 458px).
+let tradeAction = 'buy', mktPg = 0, hnwiPg = 0, finPg = 0, rankPg = 0, rankSub = 'companies', specDivPctInput = 10, histPg = 0, analystPg = 0, lbPg = 0, pfHoldPg = 0, econStatsPg = 0, rankBsBasis = 'nongaap'; // v31 J5: Competitor Balance Sheet basis toggle (GAAP / Non-GAAP, like the Finance BS) // v29: unified Trade card action (buy/sell), wide-table page toggles (Stock Market / HNWI / Finance IS / Competitor IS — first column frozen (sticky) on every page), Competitor Companies/Persons sub-tab, special-dividend input (% of share price, max 20). v29 FIX (verifier-found): analystPg (Analyst coverage was unpaged, 641px), lbPg (leaderboard, 583px), pfHoldPg (Finance portfolio holdings, 566px), econStatsPg (Econ Current Macroeconomic Statistics, 1,816px — paged by ROWS, 15 + 15); the market table is now 3 pages (its page 2 was 818px) and the history table 3 pages (its page 2 was 458px).
 let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 'to51', tenderRaiseIn = 0; // v30: tender-offer launch form (bidder / target / offer price per share, 0 = default 115% of the current price / target % — 'to51' = enough to reach 51% control, '25'/'50'/'100' = % of shares out sought) + the raise-price input for an open player offer
   let FIN = 'cash', ACT_OK = false;
   const PFK = [], plots = [];
@@ -1227,7 +1231,8 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
   // Simplified GAAP-style historical-cost policy: no fair-value mark-up, depreciation or amortization yet.
   const bookBasis = b => Math.max(0, Number(b.basis ?? b.cost ?? 0));
   const bookPropVal = ownerId => Object.values(S.b || {}).filter(b => b.o === ownerId && !b.done).reduce((t,b) => t + bookBasis(b), 0);
-  const bookCipVal = ownerId => Object.values(S.b || {}).filter(b => b.o === ownerId && b.done).reduce((t,b) => t + bookBasis(b), 0);
+  const bookCipVal = ownerId => Object.values(S.b || {}).filter(b => b.o === ownerId && b.done).reduce((t,b) => t + bookBasis(b), 0)
+    + Object.values(S.b || {}).filter(b => b.o === ownerId && !b.done && b.renoUntil != null && S.m < b.renoUntil).reduce((t, b) => t + (b.renoCip || 0), 0); // v31 J4: renovation spend in progress is Construction in Progress until the renovation completes
   const bookLandValOf = ownerId => vacantLandOf(ownerId).reduce((t,l) => t + Math.max(0, Number(l.basis ?? landVal(l.x,l.y))), 0);
 
   // Net income is posted to retained earnings as it is earned or realized.
@@ -1281,8 +1286,8 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
   // Secured debt that survives a destroyed building stays as a lien on the land (S.liens[k]) until paid or foreclosed.
   const liensOf = id => Object.values(S.liens || {}).filter(l => l.o === id && l.mort > 0);
   const lienSum = id => liensOf(id).reduce((t, l) => t + l.mort, 0);
-  const securedInterestOf = (id, dflt = 0) => Object.values(S.b || {}).filter(b => b.o === id).reduce((t, b) => t + (b.mort || 0) * (b.mr || dflt), 0)
-    + liensOf(id).reduce((t, l) => t + l.mort * (l.mr || dflt), 0);
+  const securedInterestOf = (id, dflt = 0) => Object.values(S.b || {}).filter(b => b.o === id).reduce((t, b) => { const r = b.mr || dflt; return t + (b.mort || 0) * (r ? r + mortDefaultAdj(b) : 0); }, 0)
+    + liensOf(id).reduce((t, l) => { const r = l.mr || dflt; return t + l.mort * (r ? r + mortDefaultAdj(l) : 0); }, 0); // v31 J7: a mortgage/lien in its default grace window accrues +4pp
   const mortSum = () => mine().reduce((t, b) => t + (b.mort || 0), 0) + lienSum('p');
   const debt = () => S.loans.reduce((a, l) => a + l.p, 0) + mortSum();
   const propVal = () => built(mine()).reduce((a, b) => a + ps(b).val, 0);
@@ -1405,6 +1410,35 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
   const peOf = id => { const e = epsOf(id); return (e != null && e > 0 && stkPrice(id) > 0) ? stkPrice(id) / e : null; }; // v29 J1: trailing P/E from the CURRENT price (yesterday's price inside updatePrices, so the P/E term is self-stabilising: a higher price raises P/E, damping the next boost); null when EPS <= 0 or no history
   const peAdjOf = id => { const pe = peOf(id); if (pe == null) return 1; return cl(A.fairPE / pe, A.peAdjMin, A.peAdjMax); }; // v29 J1: P/E adjustment factor — low P/E (cheap vs earnings) lifts the book-based price toward/above book, high P/E discounts it toward/below book; clamped [0.70, 1.30]; EPS <= 0 -> 1 (no P/E term)
   const tradeCapOf = id => Math.floor(A.tradeCapPct * sharesOut(id)); // v29 J2: per-transaction cap in shares — 5% of shares outstanding
+  // v31 J7 (items 13-15): default interest is +4 percentage points, applied at
+  // ACCRUAL time only (stored rates untouched, so it reverts automatically).
+  // A company in its Bankruptcy Protection Period (S.bkProt / c.bkProt) pays +4pp
+  // on ALL its unsecured loans; the Player's personal protection period is the
+  // personal-loan grace period (S.pGrace — there is no separate personal bkProt
+  // state), so all S.pLoans accrue +4pp while it is active.
+  const coBkProtAdj = id => id === 'p' ? (S.bkProt != null ? 0.04 : 0) : (((coOf(id) || {}).bkProt != null) ? 0.04 : 0);
+  const pGraceAdj = () => (S.pGrace != null ? 0.04 : 0);
+  // v31 J7 (item 15): a secured mortgage in default during its grace period
+  // (b.fc set and the current month still before b.fc; fc = 0 means cured)
+  // accrues +4pp on THAT loan only. Liens (land left after a destroyed
+  // building) carry the same foreclosure window, so the same rule applies.
+  const mortDefaultAdj = b => (b.fc && S.m < b.fc ? 0.04 : 0);
+  // v31 J6 (item 10): contributed capital per company. 'p' keeps its stored
+  // S.contributedCapital; competitors seed at $5,000,000 (founding net worth,
+  // 1,000,000 shares at $5) in S.coContrib, player-founded companies at their
+  // founding net worth (startNewCompany). Seeded in initMarket().
+  const contribOf = id => id === 'p' ? (S.contributedCapital || 0) : (((S.coContrib || {})[id] != null) ? S.coContrib[id] : 0);
+  function addContrib(id, amt) { if (id === 'p') S.contributedCapital = (S.contributedCapital || 0) + amt; else { S.coContrib = S.coContrib || {}; S.coContrib[id] = (S.coContrib[id] || 0) + amt; } }
+  // v31 J1 (item 5): the trade slider's percentage of shares outstanding
+  // (0-5, or 0-100 when the selected trade is cap-exempt). buySharesIn is
+  // the share count the slider resolves to; tradePctApply() (08) keeps
+  // them in sync.
+  let tradePct = 0;
+  // v31 J9 (item 18): living-expense levels {annual $} — Comfortable is
+  // the default (new games + legacy saves, via ensureV31Defaults()).
+  const LIVING_LEVELS = { impoverished: 25000, middle: 50000, comfortable: 100000, luxury: 200000 };
+  const livingAnnual = () => LIVING_LEVELS[S.livingLevel] || LIVING_LEVELS.comfortable;
+  const livingMonthly = () => livingAnnual() / 12;
   // v26 (item 3 + I): the shareholder register of one company — every holder with shares > 0
   // (General Public, the Player, each HNWI, each other company), with share counts and %.
   // The register sums to sharesOut(id); the Stock Market tab's shareholder list and the
@@ -1464,13 +1498,16 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
   // salary/bonus/dividends/capital gains/MTM gains positive, loan interest negative).
   // v25: intInc = interest income on personal cash at the risk-free rate (a v24-gap fix —
   // v24 recorded "personal cash earns no interest" as a judgement call, and that was wrong).
-  const pInc0 = () => ({ salary: 0, bonus: 0, div: 0, cg: 0, mtm: 0, intInc: 0, intExp: 0, ni: 0 });
+  const pInc0 = () => ({ salary: 0, bonus: 0, div: 0, cg: 0, mtm: 0, intInc: 0, intExp: 0, living: 0, ni: 0 }); // v31 J9: living = monthly living expenses (negative, posted by chargeLivingExpenses)
   function pPost(field, amt) {
     if (!Number.isFinite(amt) || Math.abs(amt) < 1e-9) return;
     S.pMtd = S.pMtd || pInc0(); S.pYtd = S.pYtd || pInc0();
     S.pMtd[field] = (S.pMtd[field] || 0) + amt; S.pYtd[field] = (S.pYtd[field] || 0) + amt;
     S.pMtd.ni += amt; S.pYtd.ni += amt;
   }
+  // v31 J14 (item 24): bounds for the Finance unsecured-loan sliders.
+  // (coUnsecDebt already existed at line 212 — it is reused, not redeclared.)
+  const coBorrowHeadroom = id => Math.max(0, coMaxDebt(id) - coDebt(id));
   const capac = c => {
     const f = cfin(c);
     const L = cbs(c).filter(b => !b.done);
@@ -1822,10 +1859,10 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
       S.lastUpzone = S.m;
       let upzonedCount = 0;
       plots.forEach(p => {
-        if (Math.random() < 0.72) {
+        if (Math.random() < 0.36) { // v31 J13: upzoning probability halved (was 0.72); the 18-month gap is unchanged
           const k = K(...p);
           const curMax = maxAllowedUnits(k);
-          const nextMax = Math.max(curMax + 2, Math.round(curMax * 1.25));
+          const nextMax = Math.max(curMax + 1, Math.round(curMax * 1.125)); // v31 J13: air-rights increase halved (was +2 floor / x1.25, now +1 / x1.125)
           S.zoningMax[k] = nextMax;
           S.pu[k] = nextMax;
           upzonedCount++;
@@ -1855,6 +1892,16 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
   }
 
   const ecoLabel = () => {
+    // v31 J10 (item 20): the displayed Economy Condition reflects the active
+    // macro scenario, not just the S.eco random walk — a Recession scenario
+    // no longer reads 'Stable' while the scenario runs. No scenario ->
+    // the old S.eco bands. (The label names the CONDITION, never the
+    // scenario itself — see J11: scenarios are never announced.)
+    if (S.scen) {
+      if (S.scen.id === 'recession') { const sev = S.scen.sev; return sev === 'mild' ? 'Mild slowdown' : sev === 'recession' ? 'Recession' : 'Severe recession'; }
+      if (S.scen.id === 'boom') return 'Boom';
+      if (S.scen.id === 'shock') return 'Inflationary shock';
+    }
     const e = S.eco;
     return e < -0.7 ? 'Severe recession'
       : e < -0.35 ? 'Recession'
@@ -1872,8 +1919,9 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
   // active and the cooldown has expired, monthly() rolls a 3% chance per
   // month to start one (scenStep(), called from monthly() BEFORE the
   // economy update, so the modifiers below bite in the same month the
-  // scenario starts). Each scenario announces itself in Public News at
-  // start AND at end (log(..., 'g')). Durations are rolled at trigger:
+  // scenario starts). v31 J11: scenarios are NOT announced in Public News at
+  // start or end — the player gets themed hint headlines instead
+  // (scenHintMonthly, ~35%/month while one is active). Durations are rolled at trigger:
   // shock 24-36 months, recession 18-36, boom 24-36.
   //
   //   1. Inflationary Shock — inflation runs +3pp higher than usual
@@ -1952,9 +2000,13 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     const s2 = id === 'recession' ? (sev || scenRollSeverity()) : null;
     const months = dur || (def.durMin + Math.floor(Math.random() * (def.durMax - def.durMin + 1)));
     S.scen = { id, sev: s2, start: S.m, end: S.m + months };
+    macroTargetMonthly(); // v31 J2: a new scenario re-draws the macro target (it phases in over ~3 weeks via the 10%/day ease)
     if (id === 'recession') S.rhPct = def.sev[s2].rh;
     else if (def.rh != null) S.rhPct = def.rh;
-    log('Macro scenario started: ' + def.name + (s2 ? ' (' + s2 + ')' : '') + ' — ' + scenImpactText(id, s2) + ' Expected to last about ' + months + ' months.', 'g');
+    // v31 J11 (item 21): scenarios are NOT announced — no Public News at
+    // start (was: this log line) or at end. The player gets hints only
+    // through themed news events (scenHintMonthly, below) and the Economy
+    // Condition label (ecoLabel). The Debug panel still shows status.
     return true;
   }
   function endScenario(manual) {
@@ -1966,7 +2018,8 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     // Protection Period. Mild recessions do not count.
     const wasStorm = sc.id === 'recession' && sc.sev !== 'mild';
     S.scen = null; S.rhPct = 0.40; S.scenCd = 12; // 12-month cooldown after every scenario
-    log('Macro scenario ended: ' + def.name + (sc.sev ? ' (' + sc.sev + ')' : '') + ' — conditions return to normal.', 'g');
+    macroTargetMonthly(); // v31 J2: the end of a scenario re-draws the macro target
+    // v31 J11 (item 21): no end announcement either (was: this log line).
     if (wasStorm && !S.bk && (S.cash || 0) >= 0 && S.bkProt == null) unlockAch('storm-survivor');
     return true;
   }
@@ -1977,6 +2030,20 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
       const ids = ['shock', 'recession', 'boom'];
       startScenario(ids[Math.floor(Math.random() * ids.length)]);
     }
+  }
+  // v31 J11 (item 21): hint headlines — one per scenario, logged as Public
+  // News at ~35% per month while the scenario is active (scenHintMonthly,
+  // called from monthly()). They describe what the player can SEE in the
+  // city/economy and NEVER name the scenario, its start or its end.
+  const SCEN_HINTS = {
+    recession: ['Layoffs announced at a major downtown employer — hundreds of jobs cut.', 'A downtown office tower went dark as its anchor tenant closed its doors.', 'Retail vacancies are climbing on Main Street as shops close.', 'The city reports jobless claims rising for a third straight month.', 'A regional manufacturer shuttered its plant, citing weak orders.'],
+    boom: ['Tech firms are hiring across the city — job postings hit a record.', 'A developer broke ground on a new office campus downtown.', 'Rents are climbing as new arrivals compete for apartments.', 'The city approved three new mixed-use projects this month.', 'Local businesses report their busiest quarter in years.'],
+    shock: ['Prices are rising at the grocery store and the gas pump.', 'The central bank raised rates again as inflation runs hot.', 'Construction costs jumped — lumber and steel up sharply this month.', 'Landlords pass higher costs on; asking rents edge up.', 'Households are cutting back as everyday prices climb.']
+  };
+  function scenHintMonthly() { // v31 J11: ~35% chance per month of a themed hint headline while a scenario is active; never names the scenario
+    if (!S.scen || Math.random() >= 0.35) return;
+    const hints = SCEN_HINTS[S.scen.id]; if (!hints || !hints.length) return;
+    log(hints[Math.floor(Math.random() * hints.length)], 'g');
   }
   function scenStatusText() {
     if (S.scen) {
@@ -2102,6 +2169,9 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     S.analyst = S.analyst || {}; // v29 J6: analyst coverage per company {m, estQ, estQps, target, pe} — updated at each quarterly release
     S.lastSpecDiv = S.lastSpecDiv || {}; // v29 J4: month of the last special dividend per company (60-month cooldown)
     S.tenders = S.tenders || []; // v30: open/closed tender offers (an open offer cannot exist in a legacy save, so defaults are empty — no save-version bump)
+    S.coContrib = S.coContrib || {}; // v31 J6: contributed capital per company (competitors seed $5,000,000 below; 'p' uses S.contributedCapital)
+    if (S.livingLevel == null || !LIVING_LEVELS[S.livingLevel]) S.livingLevel = 'comfortable'; // v31 J9: Comfortable is the default for new games and legacy saves
+    if (S.stkMacroTgt == null) S.stkMacroTgt = S.stkMacro != null ? S.stkMacro : macroSentDraw(); // v31 J2: macro target seed (legacy saves keep their last daily macro as the first target)
     if (S.tenderSeq == null) S.tenderSeq = 0; // v30: tender-offer id counter
     if (S.aiTenderM == null) S.aiTenderM = -99; // v30 J5: month of the last AI tender launch (at most 1 per month game-wide)
     S.aiTenderCd = S.aiTenderCd || {}; // v30 J5: per-target AI tender cooldown {targetId: month} (at most 1 AI tender per target per 12 months)
@@ -2125,6 +2195,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
       if (!S.coBasis[id]) S.coBasis[id] = {}; // v25: cost basis of those holdings
       if (S.stkPrev[id] == null) S.stkPrev[id] = S.stk[id].price; // v25: prior-month price (cross-holding valuation — the circularity fix)
       if (!S.isHist[id]) S.isHist[id] = []; // v26: LTM history per company
+      if (S.coContrib[id] == null) S.coContrib[id] = 5e6; // v31 J6: founding contributed capital ($5,000,000 net worth, 1,000,000 shares at $5)
       if (!S.eqCap[id]) S.eqCap[id] = { cap: A.eqCapPct * Math.max(0, coNW(id)), used: 0 }; // v26: this year's issuance cap = 10% of net worth at seeding (a legacy save loads with a full-year cap — recorded)
     });
     coIds().forEach(id => { if (S.coMtmGain[id] == null) S.coMtmGain[id] = coUnrealisedPrev(id); }); // v27 Bug 1: seed each company's MTM baseline from the gain embedded in its carrying value (legacy saves have no stored baseline; a fresh game has no holdings, so this is 0)
@@ -2256,6 +2327,23 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     if (!S) return;
     initMarket();
   }
+  // v31: backward-compatible defaults for v30 (v8) saves — contributed
+  // capital per company (S.coContrib, seeded $5,000,000 per company),
+  // the living-expense level (S.livingLevel = 'comfortable') and the
+  // macro-sentiment target (S.stkMacroTgt) are seeded by initMarket();
+  // legacy saves have no buyback/issue history to re-derive, so the
+  // founding $5,000,000 is the honest seed. Save format stays v8 — no
+  // version bump.
+  function ensureV31Defaults() {
+    if (!S) return;
+    initMarket();
+  }
+  // v31 J2 (item 6): macroSentDraw() now draws the macro-sentiment TARGET,
+  // not the day's value. The target is re-drawn monthly (macroTargetMonthly,
+  // called from monthly()) and at scenario start/end, and S.stkMacro eases
+  // 10%/day toward it in updatePrices() (+/-0.3% daily jitter). The v30
+  // behaviour — a fresh full-range draw every day — was the measured cause
+  // of the large daily swings (median |price move| 2.96%, max 29.5%).
   function macroSentDraw() {
     const sc = S.scen, r = Math.random;
     if (sc && sc.id === 'recession') {
@@ -2270,10 +2358,16 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     if (S.eco < -0.35) return -0.10 + r() * 0.08;
     return -0.05 + r() * 0.10;
   }
+  function macroTargetMonthly() { S.stkMacroTgt = macroSentDraw(); if (S.stkMacro == null) S.stkMacro = S.stkMacroTgt; } // v31 J2: re-draw the macro target (monthly + scenario start/end)
   function updatePrices() { // v24: share prices update DAILY inside tick()
     if (!S.stk) return;
-    const macro = macroSentDraw();
-    S.stkMacro = macro;
+    // v31 J2: the macro sentiment eases 10%/day toward its monthly target
+    // instead of being re-drawn daily, so a normal day moves the price by
+    // the +/-1% noise plus at most ~0.3% jitter plus a small macro drift.
+    if (S.stkMacroTgt == null) S.stkMacroTgt = macroSentDraw();
+    if (S.stkMacro == null) S.stkMacro = S.stkMacroTgt;
+    S.stkMacro = cl(S.stkMacro + (S.stkMacroTgt - S.stkMacro) * 0.10 + (Math.random() - 0.5) * 0.006, -0.40, 0.40);
+    const macro = S.stkMacro;
     coIds().forEach(id => {
       const st = S.stk[id]; if (!st) return;
       if (isDelisted(id)) return; // v25: a delisted company's price is frozen — its shares no longer trade
@@ -2304,6 +2398,20 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     if (opts && isRelatedPartyTrade(opts.buyer, opts.seller, id)) return; // v26 F: related-party buys leave Company Investor Sentiment untouched
     const frac = Math.abs(shares) / sharesOut(id); // v25: fraction of shares outstanding (mergers change the denominator)
     st.sent = cl((st.sent || 0) + dir * Math.min(0.20, 0.02 + 0.30 * frac), -0.40, 0.40);
+  }
+  // v31 (item 3): reprice one company immediately after a trade, from its
+  // CURRENT sentiment — no new noise draw, so the move is purely the
+  // sentiment change the trade caused. Called after tradeImpact() in
+  // buySharesFrom / sellShares / coBuyShares / coSellShares: a purchase
+  // while PAUSED moves the price at once instead of waiting for the next
+  // daily tick (updatePrices() never runs while paused — the v30 bug:
+  // sentiment rose 0 -> 0.0203 on a paused 1,000-share buy while the
+  // price stayed frozen at $5.00).
+  function repriceAfterTrade(id) {
+    const st = S.stk[id]; if (!st || isDelisted(id)) return;
+    const c = id === 'p' ? null : coOf(id);
+    if (c && c.bk) { st.price = 0.05; return; }
+    st.price = Math.max(0.05, coNWps(id) * peAdjOf(id) * (1 + (S.stkMacro || 0)) * (1 + (st.sent || 0)));
   }
   // v26 (Phase 3, item 1 + I): TRADING PREMIUMS and the 3-step buy flow.
   // The Player buys in three steps — (i) the purchase entity (Player personally
@@ -2391,23 +2499,48 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
   // migration for pre-v27 own-holdings. A retired share is gone: it never becomes a
   // coHold/coBasis entry, so nothing appears on the Balance Sheet as an investment.
   function retireShares(id, shares) { S.sharesOut[id] = Math.max(0, sharesOut(id) - shares); }
+  // v31 J4 (item 8): renovation spend still in progress on a building
+  // (b.renoCip while renoUntil is in the future; 0 once complete).
+  const renoCipNow = b => (b && b.renoUntil != null && S.m < b.renoUntil) ? (b.renoCip || 0) : 0;
+  // v31 J6 (item 10): a buyback hits CONTRIBUTED CAPITAL. Called AFTER
+  // retireShares() at the two buyback sites (buySharesFrom, coBuyShares)
+  // with the cash cost. Contributed capital falls by shares x (contrib /
+  // sharesOut BEFORE retirement); the rest of the cost (market price vs
+  // book per share) falls on retained earnings — 'p' via its stored
+  // ledger, competitors via the derived RE in bsSnap() (assets - debt -
+  // contrib), so nothing else is needed for them. The balance sheet
+  // still balances: assets fall by the cost, equity by the same amount.
+  // (The initMarket migration retireShares() call moves no cash, so it
+  // does NOT call this.)
+  function applyBuybackEquity(id, shares, cost) {
+    const outBefore = sharesOut(id) + shares;
+    const perShare = outBefore > 0 ? contribOf(id) / outBefore : 0;
+    const contribCut = Math.min(contribOf(id), shares * perShare);
+    addContrib(id, -contribCut);
+    if (id === 'p') S.retainedEarnings = (S.retainedEarnings || 0) - (cost - contribCut);
+  }
   // v29 J9: log a stock-market news entry — the newest log entry gets mk=true, so the News tab / ticker AND-rule can filter on it (see newsVisible() in 08-module.js). Market entries: share trades, buybacks, equity raises, splits, special dividends, M&A closes.
   function logMkt(t, c) { log(t, c); if (S.log && S.log[0]) S.log[0].mk = true; }
-  // v29 J2 (revised per Yang's answer 2 Dec 2026): the 5% cap applies to EVERY
-  // share trade EXCEPT (a) the counterparty is a CEO of the target — the seller
-  // is the current CEO (S.ceo[target]), distressed or not, so the must-take-all
-  // CEO block stays usable; (b) the v27 related-party buy — the controlled
-  // company buys third-party shares from the Player personally (seller 'me');
-  // (c) buybacks — a company buying its own shares (buyer === target). The GP
-  // and company sellers are never CEOs, so GP-float and company-block trades
-  // are always capped; a player-controlled company as SELLER is capped too
-  // (its counterparty is the GP float).
+  // v31 J16 (item 4, reverses the v29 buyback exemption): the 5% cap now
+  // applies to BUYBACKS as well — a company buying its own shares is
+  // capped at 5% of shares out per transaction (player-facing: refused
+  // with a notice; AI: clamped in coBuyShares). The remaining exemptions
+  // are (a) the counterparty is a CEO of the target — the seller is the
+  // current CEO (S.ceo[target]), distressed or not, so the must-take-all
+  // CEO block stays usable (this includes a buyback FROM the CEO — the
+  // must-all block and the cap cannot both bind); and (b) the v27
+  // related-party buy — the controlled company buys THIRD-PARTY shares
+  // from the Player personally (seller 'me', buyer !== target). A buyback
+  // from the Player personally (buyer === target, seller 'me') is a
+  // buyback first, so it IS capped. The GP and company sellers are never
+  // CEOs, so GP-float and company-block trades are always capped; a
+  // player-controlled company as SELLER is capped too (its counterparty
+  // is the GP float).
   function tradeCapExempt(target, seller, buyer) {
-    if (buyer === target) return true; // (c) buyback
-    if (seller === 'me') return true; // (b) related-party buy — only the controlled company can buy from 'me' (guarded in buySharesFrom)
     const parts = String(seller || 'gp').split(':');
-    if (parts[0] === 'hnwi') return S.ceo[target] === parts[1]; // (a) CEO seller
-    return false; // GP and company sellers are never CEOs
+    if (parts[0] === 'hnwi') return S.ceo[target] === parts[1]; // (a) CEO seller — always exempt, buyback or not
+    if (seller === 'me') return buyer !== target; // (b) related-party buy — exempt only when it is NOT a buyback (v31)
+    return false; // GP and company sellers are never CEOs; buybacks (buyer === target) are capped (v31 item 4)
   }
 
   // v30 TENDER OFFERS (research R1 — Wall Street Simulator iOS reservation
@@ -2833,14 +2966,14 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     if (!bp) return notice('Unknown seller.');
     if (shares > bp.sellerShares) return notice((seller === 'gp' ? 'The General Public only holds ' : bp.label + ' only holds ') + bp.sellerShares.toLocaleString() + ' shares of ' + tickerOf(target) + ' to sell.');
     if (bp.mustAll && shares !== bp.mustAll) return notice(bp.label + ' is the current CEO of ' + coNameOf(target) + ' and is not distressed — they will only sell ALL of their ' + bp.mustAll.toLocaleString() + ' shares in a single transaction (20% premium), or nothing at all.');
-    if (!tradeCapExempt(target, seller, buyer) && shares > tradeCapOf(target)) return notice('Arm\u2019s-length trades are capped at 5% of shares outstanding per transaction — at most ' + tradeCapOf(target).toLocaleString() + ' shares of ' + tickerOf(target) + ' (' + sharesOut(target).toLocaleString() + ' outstanding) in one trade. Accumulating a larger stake takes multiple transactions, each moving Company Investor Sentiment and the price. (Buybacks, trades with a CEO, and the related-party buy from yourself are not capped — see the spec.)'); // v29 J2 (revised per Yang 2 Dec 2026: the cap binds every trade except trades with a CEO)
+    if (!tradeCapExempt(target, seller, buyer) && shares > tradeCapOf(target)) return notice('Arm\u2019s-length trades are capped at 5% of shares outstanding per transaction — at most ' + tradeCapOf(target).toLocaleString() + ' shares of ' + tickerOf(target) + ' (' + sharesOut(target).toLocaleString() + ' outstanding) in one trade. Accumulating a larger stake takes multiple transactions, each moving Company Investor Sentiment and the price. (Trades with a CEO and the related-party buy from yourself are not capped; buybacks ARE capped since v31 — see the spec.)'); // v31 item 4: buybacks are capped now (reverses v29)
     const cost = shares * bp.unit;
     const buyerCash = buyer === 'me' ? (S.pCash || 0) : (buyer === 'p' ? S.cash : ((coOf(buyer) || {}).cash || 0));
     const buyerName = buyer === 'me' ? 'You' : coNameOf(buyer);
     if (cost > buyerCash) return notice(buyerName + (buyer === 'me' ? ' need ' : ' needs ') + fmt(cost) + ' to buy ' + shares.toLocaleString() + ' shares of ' + tickerOf(target) + ' at ' + fmtPx(bp.unit) + '/share' + (bp.premium > 0 ? ' (Share Price ' + fmtPx(st.price) + ' + ' + Math.round(bp.premium * 100) + '% premium)' : '') + '; ' + (buyer === 'me' ? 'you have ' : 'it has ') + fmt(buyerCash) + '.');
     // Pay the buyer side.
     if (buyer === 'me') { S.pCash -= cost; S.pHold[target] = (S.pHold[target] || 0) + shares; S.pBasis[target] = (S.pBasis[target] || 0) + cost; }
-    else if (buyer === target) { if (buyer === 'p') S.cash -= cost; else coOf(buyer).cash -= cost; retireShares(target, shares); } // v27 BUYBACK: a company buying its OWN shares retires them immediately — sharesOut falls, and the shares never become an "investment in own shares" holding (no coHold/coBasis entry, so nothing appears on the Balance Sheet as an investment)
+    else if (buyer === target) { if (buyer === 'p') S.cash -= cost; else coOf(buyer).cash -= cost; retireShares(target, shares); applyBuybackEquity(target, shares, cost); } // v27 BUYBACK: a company buying its OWN shares retires them immediately — sharesOut falls, and the shares never become an "investment in own shares" holding (no coHold/coBasis entry, so nothing appears on the Balance Sheet as an investment); v31 J6: the buyback also cuts contributed capital (book per share) + retained earnings (the rest)
     else { if (buyer === 'p') S.cash -= cost; else coOf(buyer).cash -= cost; S.coHold[buyer] = S.coHold[buyer] || {}; S.coBasis[buyer] = S.coBasis[buyer] || {}; S.coHold[buyer][target] = (S.coHold[buyer][target] || 0) + shares; S.coBasis[buyer][target] = (S.coBasis[buyer][target] || 0) + cost; }
     // Pay the seller side.
     const parts = parts0;
@@ -2871,6 +3004,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     const buyerDesc = buyer === 'me' ? { kind: 'person', id: 'p' } : { kind: 'company', id: buyer };
     const sellerDesc = parts[0] === 'me' ? { kind: 'person', id: 'p' } : parts[0] === 'gp' ? { kind: 'gp', id: 'gp' } : parts[0] === 'hnwi' ? { kind: 'person', id: parts[1] } : { kind: 'company', id: parts[1] }; // v27: seller 'me' is the Player as a person — so tradeImpact() applies the SAME v26 F(ii) suppression ("Company A buys B shares owned by A's CEO": S.ceo[buyer] === 'p') and the target's sentiment does not move
     tradeImpact(target, shares, +1, { buyer: buyerDesc, seller: sellerDesc }); // v26 F: related-party buys leave sentiment untouched
+    repriceAfterTrade(target); // v31 item 3: a paused buy moves the price at once
     if (buyer === target) logMkt(buyerName + ' bought back ' + shares.toLocaleString() + ' of its own shares (' + tickerOf(target) + ') at ' + fmtPx(bp.unit) + '/share for ' + fmt(cost) + ' from ' + bp.label + (bp.premium > 0 ? ' (' + Math.round(bp.premium * 100) + '% premium over the ' + fmtPx(st.price) + ' Share Price)' : ' (Share Price)') + ' — retired; shares outstanding are now ' + sharesOut(target).toLocaleString() + '.', buyer === S.ctrl ? 'p' : 'c'); // v27 BUYBACK: a dedicated News entry (share count + total price) — Player News when the Player-controlled company buys back, Competitor news otherwise (both show in All News). The buyback is visible ONLY here and through the reduced shares out / higher EPS and NW per share — never in the Company trades card.
     else logMkt(buyerName + ' bought ' + shares.toLocaleString() + ' shares of ' + tickerOf(target) + ' (' + coNameOf(target) + ') at ' + fmtPx(bp.unit) + '/share for ' + fmt(cost) + ' from ' + bp.label + (bp.premium > 0 ? ' (' + Math.round(bp.premium * 100) + '% premium over the ' + fmtPx(st.price) + ' Share Price)' : ' (Share Price)') + '.', buyer === 'me' ? 'p' : 'c');
     render();
@@ -2906,6 +3040,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     S.pCash = (S.pCash || 0) + proceeds;
     if (gain !== 0) pPost('cg', gain); // realised gain/loss on the personal income statement
     tradeImpact(id, shares, -1, { buyer: { kind: 'gp', id: 'gp' }, seller: { kind: 'person', id: 'p' } });
+    repriceAfterTrade(id); // v31 item 3
     logMkt('Sold ' + shares.toLocaleString() + ' shares of ' + tickerOf(id) + ' (' + coNameOf(id) + ') at ' + fmtPx(st.price) + '/share for ' + fmt(proceeds) + ' to the General Public' + (gain !== 0 ? ' (realised ' + (gain >= 0 ? 'gain' : 'loss') + ' ' + fmt(gain) + ')' : '') + '.', 'p');
     render();
   }
@@ -2922,8 +3057,12 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     if (tradeAction === 'sell') {
       if (buyEntity === 'me') return sellShares(buyTarget, shares);
       // v29 J2 (revised): a player-controlled company as seller is CAPPED — its counterparty is the GP float, not a CEO. Player-facing sells are refused with a notice (the AI monthly path still clamps silently inside coSellShares).
+      if (!(Math.floor(Number(shares) || 0) > 0)) return notice('Enter a number of shares greater than 0.'); // v31 J15: coSellShares is silent on 0 now, so the player-directed sell validates here
       if (Math.floor(Number(shares) || 0) > tradeCapOf(buyTarget)) return notice('Arm\u2019s-length trades are capped at 5% of shares outstanding per transaction — at most ' + tradeCapOf(buyTarget).toLocaleString() + ' shares of ' + tickerOf(buyTarget) + ' in one sale.');
-      return coSellShares(buyEntity, buyTarget, shares);
+      const _heldBefore = (coHoldOf(buyEntity)[buyTarget] || 0);
+      const _r = coSellShares(buyEntity, buyTarget, shares);
+      if ((coHoldOf(buyEntity)[buyTarget] || 0) < _heldBefore) repriceAfterTrade(buyTarget); // v31 item 3: a player-directed company sell (while paused) moves the price at once, like sellShares() — only when shares actually moved (a refused sell must not move the price)
+      return _r;
     }
     return buySharesFrom(buyEntity, buyTarget, buySeller, shares);
   }
@@ -3010,6 +3149,18 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     if (h.co === coId) { h.co = null; h.role = 'pro'; }
     log(h.name + ' is no longer CEO of ' + coNameOf(coId) + ' and is now a professional investor.', 'c');
   }
+  function chargeLivingExpenses() { // v31 J9 (item 18): monthly fixed living expense by quality of life — S.livingLevel (default 'comfortable'); monthly = annual/12
+    const amt = livingMonthly();
+    S.pCash = (S.pCash || 0) - amt;
+    pPost('living', -amt);
+  }
+  function setLivingLevel(level) { // v31 J9: the Finance-tab selector — Comfortable / Middle Class / Impoverished / Luxury; takes effect from next month
+    if (!LIVING_LEVELS[level]) return notice('Unknown quality-of-life level.');
+    S.livingLevel = level;
+    log('Quality of life set to ' + levelLabel(level) + ' — living expenses are now ' + fmt(livingAnnual()) + '/year (' + fmt(livingMonthly()) + '/month).', 'p');
+    render();
+  }
+  const levelLabel = level => ({ impoverished: 'Impoverished', middle: 'Middle Class', comfortable: 'Comfortable', luxury: 'Luxury' })[level] || 'Comfortable';
   function payCeoSalaries() { // v24: monthly CEO salary — $200,000/yr, paid monthly, a company expense
     const amt = A.ceoSalary / 12;
     coIds().forEach(id => {
@@ -3159,7 +3310,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
       if (myShares > 0) { const mine = perShare * myShares; S.pCash = (S.pCash || 0) + mine; pPost('div', mine); }
       (S.hnwi || []).forEach(h => { const sh = (h.hold || {})[id] || 0; if (sh > 0) h.cash = (h.cash || 0) + perShare * sh; }); // v25: HNWI shareholders get their pro-rata dividend as personal cash
       coIds().forEach(a => { if (a === id) return; const sh = coHoldOf(a)[id] || 0; if (sh > 0) coPostInv(a, perShare * sh); }); // v25: company shareholders get their pro-rata dividend as investment income (cash + NI)
-      log(coNameOf(id) + ' paid a quarterly dividend of ' + fmt(div) + ' (' + pc(pol, 0) + ' of quarterly net income, ' + fmtPx(perShare) + '/share); you received ' + fmt(perShare * myShares) + ' on your ' + myShares.toLocaleString() + ' shares.', 'g');
+      log(coNameOf(id) + ' paid a quarterly dividend of ' + fmt(div) + ' (' + pc(pol, 0) + ' of quarterly net income, ' + fmtPx(perShare) + '/share); you received ' + fmt(perShare * myShares) + ' on your ' + myShares.toLocaleString() + ' shares.', id === S.ctrl ? 'p' : 'c'); // v31 (item 17): a dividend declaration is Player News when the declaring company is Player-controlled, Competitor News otherwise — never Public News
     });
   }
   // v25: post investment income (a dividend received, or a mark-to-market gain)
@@ -3188,7 +3339,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
   // AI companies trade in coTradeMonthly). The holding is an investment asset.
   function coBuyShares(acq, tgt, shares) {
     shares = Math.floor(Number(shares) || 0);
-    if (!(shares > 0)) return notice('Enter a number of shares greater than 0.');
+    if (!(shares > 0)) return; // v31 J15: silent — this is an engine/AI path, not a user attempt; a 0-share call must never pop a Notice modal (user-facing zero validation lives in buySharesFrom / tradeExecute)
     // v27 BUYBACK: a company CAN buy its own shares from the GP — the shares are retired (sharesOut falls), never held as an investment.
     const isBuyback = acq === tgt;
     if (isDelisted(tgt) || isDelisted(acq)) return notice('A delisted company cannot trade.');
@@ -3197,16 +3348,17 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     if (c && c.bk) return notice('That company is bankrupt — it cannot trade.');
     const avail = S.gpHold[tgt] || 0;
     if (shares > avail) return notice('The General Public only holds ' + avail.toLocaleString() + ' shares of ' + tickerOf(tgt) + ' to sell.');
-    if (!isBuyback) shares = Math.min(shares, tradeCapOf(tgt)); // v29 J2 (revised): AI/company path clamps to the 5% per-transaction cap — the counterparty here is always the GP float, never a CEO, so the cap always binds (buybacks exempt)
+    shares = Math.min(shares, tradeCapOf(tgt)); // v31 item 4: buybacks are capped too (reverses the v29 exemption) — the counterparty here is always the GP float, never a CEO, so the cap always binds
     if (!(shares > 0)) return;
     const cost = shares * st.price;
     const cash = acq === 'p' ? S.cash : c.cash;
     if (cost > cash) return notice(coNameOf(acq) + ' needs ' + fmt(cost) + ' cash to buy ' + shares.toLocaleString() + ' shares of ' + tickerOf(tgt) + '; it has ' + fmt(cash) + '.');
     if (acq === 'p') S.cash -= cost; else c.cash -= cost;
-    if (isBuyback) retireShares(tgt, shares);
+    if (isBuyback) { retireShares(tgt, shares); applyBuybackEquity(tgt, shares, cost); } // v31 J6: buyback cuts contributed capital + retained earnings
     else { S.coHold[acq] = S.coHold[acq] || {}; S.coBasis[acq] = S.coBasis[acq] || {}; S.coHold[acq][tgt] = (S.coHold[acq][tgt] || 0) + shares; S.coBasis[acq][tgt] = (S.coBasis[acq][tgt] || 0) + cost; }
     S.gpHold[tgt] = avail - shares;
     tradeImpact(tgt, shares, +1, { buyer: { kind: 'company', id: acq }, seller: { kind: 'gp', id: 'gp' } });
+    // v31 item 3 FIX: NO repriceAfterTrade() here — this is an engine/AI path; an immediate reprice inside coTradeMonthly's loop changes the NEXT company's decision in the same monthly pass. AI trades move the price via the next tick's updatePrices. Only player-initiated trades reprice at once (buySharesFrom / sellShares / tradeExecute).
     if (isBuyback) logMkt(coNameOf(acq) + ' bought back ' + shares.toLocaleString() + ' of its own shares (' + tickerOf(tgt) + ') at ' + fmtPx(st.price) + '/share for ' + fmt(cost) + ' from the General Public — retired; shares outstanding are now ' + sharesOut(tgt).toLocaleString() + '.', acq === S.ctrl ? 'p' : 'c'); // v27 BUYBACK: dedicated News entry — Player News when the Player-controlled company buys back (the company-trades card is for other companies only, so the buyback is recorded here, not there)
     else logMkt(coNameOf(acq) + ' bought ' + shares.toLocaleString() + ' shares of ' + tickerOf(tgt) + ' (' + coNameOf(tgt) + ') at ' + fmtPx(st.price) + '/share for ' + fmt(cost) + ' from the General Public.', acq === 'p' ? 'p' : 'c');
     render();
@@ -3214,7 +3366,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
   // v25: company sells shares in another company, back to the GP float.
   function coSellShares(acq, tgt, shares) {
     shares = Math.floor(Number(shares) || 0);
-    if (!(shares > 0)) return notice('Enter a number of shares greater than 0.');
+    if (!(shares > 0)) return; // v31 J15: silent — see coBuyShares (engine/AI path; the player-directed sell validates in tradeExecute before reaching here)
     if (isDelisted(tgt) || isDelisted(acq)) return notice('A delisted company cannot trade.');
     const st = S.stk[tgt]; if (!st) return notice('Unknown company.');
     const held = coHoldOf(acq)[tgt] || 0;
@@ -3228,6 +3380,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     S.coBasis[acq][tgt] = Math.max(0, ((S.coBasis[acq] || {})[tgt] || 0) - avgCost * shares);
     S.gpHold[tgt] = (S.gpHold[tgt] || 0) + shares;
     tradeImpact(tgt, shares, -1, { buyer: { kind: 'gp', id: 'gp' }, seller: { kind: 'company', id: acq } }); // v26 F: identity passed (a sale to the GP float still moves sentiment)
+    // v31 item 3 FIX: NO repriceAfterTrade() here — see coBuyShares (engine/AI path; the player-directed company sell reprices in tradeExecute).
     // The proceeds are cash in; the realised gain/loss is investment income
     // (NI only — coPostInv would add the gain to cash a second time, so the
     // NI lines are posted directly here, as in coMtm()).
@@ -3466,7 +3619,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
       }
       Object.entries(coHoldOf(acq)).forEach(kv => {
         const tgt = kv[0], held = kv[1];
-        if (held > 0 && stkPrice(tgt) > 1.20 * coNWps(tgt) && Math.random() < 0.5) coSellShares(acq, tgt, Math.floor(held * 0.5));
+        if (held > 0 && stkPrice(tgt) > 1.20 * coNWps(tgt) && Math.random() < 0.5) { const sellN = Math.floor(held * 0.5); if (sellN > 0) coSellShares(acq, tgt, sellN); } // v31 J15: a 1-share holding floors to 0 — never pass 0 shares (the v30 bug: coSellShares popped the 'Enter a number of shares greater than 0.' Notice with no user action)
       });
     });
   }
@@ -3768,13 +3921,21 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     if (poolShares <= 0) return notice('The General Public money pool is empty (' + fmt(pool) + ') — it replenishes over time as the City economy grows, so no follow-on raise can be funded right now.');
     const poolCapped = shares > poolShares;
     if (poolCapped) shares = poolShares;
-    const proceeds = shares * st.price;
+    // v31 J3 (item 7): GROSS SPREAD 3% on issues to the General Public —
+    // the GP pays gross, the underwriter keeps 3%, the company receives
+    // net (97%). The cap counts GROSS proceeds (unchanged) and the GP pool
+    // is drained by GROSS; the spread is a reduction of proceeds, NOT an
+    // income-statement expense; contributed capital rises by the NET cash.
+    const gross = shares * st.price;
+    const spread = Math.round(gross * 0.03 * 100) / 100;
+    const proceeds = gross - spread; // net proceeds received
     S.sharesOut[id] = sharesOut(id) + shares;
     S.gpHold[id] = (S.gpHold[id] || 0) + shares;
     if (id === 'p') S.cash += proceeds; else c.cash += proceeds;
-    S.gpPool = Math.max(0, (S.gpPool == null ? A.gpPoolInit : S.gpPool) - proceeds); // v29 J3: the raise drains the GP money pool
-    entry.used = (entry.used || 0) + proceeds; S.eqCap[id] = entry;
-    logMkt(coNameOf(id) + ' issued ' + shares.toLocaleString() + ' new shares to the General Public at ' + fmtPx(st.price) + '/share, raising ' + fmt(proceeds) + ' (Annual Issuance Cap ' + fmt(entry.cap || 0) + ', ' + fmt(Math.max(0, entry.cap - entry.used)) + ' remaining this year; General Public money pool now ' + fmt(S.gpPool || 0) + (poolCapped ? ' — the raise was capped at the remaining pool' : '') + '). Shares outstanding are now ' + sharesOut(id).toLocaleString() + ' — existing holders are diluted.', id === 'p' ? 'p' : 'c');
+    addContrib(id, proceeds); // v31 J6: an issue raises contributed capital by the cash received
+    S.gpPool = Math.max(0, (S.gpPool == null ? A.gpPoolInit : S.gpPool) - gross); // v29 J3: the raise drains the GP money pool (by GROSS — the GP pays gross; v31 J3)
+    entry.used = (entry.used || 0) + gross; S.eqCap[id] = entry; // v31 J3: the annual cap counts GROSS proceeds (unchanged)
+    logMkt(coNameOf(id) + ' issued ' + shares.toLocaleString() + ' new shares to the General Public at ' + fmtPx(st.price) + '/share, raising gross ' + fmt(gross) + ' less a 3% gross spread of ' + fmt(spread) + ' = net ' + fmt(proceeds) + ' received (Annual Issuance Cap ' + fmt(entry.cap || 0) + ', ' + fmt(Math.max(0, entry.cap - entry.used)) + ' remaining this year; General Public money pool now ' + fmt(S.gpPool || 0) + (poolCapped ? ' — the raise was capped at the remaining pool' : '') + '). Shares outstanding are now ' + sharesOut(id).toLocaleString() + ' — existing holders are diluted.', id === 'p' ? 'p' : 'c');
     render();
     return true;
   }
@@ -3803,7 +3964,8 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     }
     S.sharesOut[id] = sharesOut(id) + shares;
     if (id === 'p') S.cash += proceeds; else c.cash += proceeds;
-    logMkt((ceo === 'p' ? 'You, as CEO' : ceoNameOf(id)) + ' bought ' + shares.toLocaleString() + ' newly issued shares of ' + tickerOf(id) + ' (' + coNameOf(id) + ') at ' + fmtPx(st.price) + '/share for ' + fmt(proceeds) + ' of personal cash (no issuance cap applies to CEO purchases). Shares outstanding are now ' + sharesOut(id).toLocaleString() + ' — existing holders are diluted.', ceo === 'p' ? 'p' : 'c');
+    addContrib(id, proceeds); // v31 J6: an issue raises contributed capital by the cash received (CEO issues carry a 0% gross spread, so gross = net — v31 J3)
+    logMkt((ceo === 'p' ? 'You, as CEO' : ceoNameOf(id)) + ' bought ' + shares.toLocaleString() + ' newly issued shares of ' + tickerOf(id) + ' (' + coNameOf(id) + ') at ' + fmtPx(st.price) + '/share for ' + fmt(proceeds) + ' of personal cash (0% gross spread to a CEO; no issuance cap applies to CEO purchases). Shares outstanding are now ' + sharesOut(id).toLocaleString() + ' — existing holders are diluted.', ceo === 'p' ? 'p' : 'c');
     render();
     return true;
   }
@@ -3874,6 +4036,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     S.pHold[id] = myShares;
     S.pBasis[id] = contrib;
     S.comp.push({ id, name: (name && String(name).trim()) || 'New Ventures ' + (n + 1), pers: 'Average', cash: nw, reserveCash: 0, debt: 0, rate: S.base + S.spr, mtd: z(), ytd: z(), lm: null, py: null, py2: null, ticker, col });
+    S.coContrib = S.coContrib || {}; S.coContrib[id] = nw; // v31 J6: a founded company's contributed capital is its founding net worth
     S.coIds.push(id);
     S.sharesOut[id] = shares;
     S.stk[id] = { price: A.newCoPrice, sent: 0, lastDiv: 0 };
@@ -3942,7 +4105,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     // Interest expense on loans and interest income on cash are separate income-statement lines.
     // Net income (before reserve funding) is posted to retained earnings; the replacement reserve is
     // a transfer from operating cash to restricted cash (no change in total assets or equity).
-    a.interestExpense = s.loans.reduce((t, l) => t + l.p * l.r / 365, 0) + securedInterestOf('p') / 365;
+    a.interestExpense = s.loans.reduce((t, l) => t + l.p * (l.r + coBkProtAdj('p')) / 365, 0) + securedInterestOf('p') / 365; // v31 J7: +4pp on unsecured loans while 'p' is in Bankruptcy Protection (reverts when it ends)
     a.interestIncome = Math.max(0, s.cash) * s.base / 365;
     a.int = a.interestExpense - a.interestIncome;
     a.ni = a.noi - a.interestExpense + a.interestIncome;
@@ -3976,7 +4139,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
         const ltx = developmentLandTax(b) / 365;
         addAcc(q, { tx: ltx, txLand: ltx, noi: -ltx });
       });
-      q.interestExpense = c.debt * c.rate / 365 + securedInterestOf(c.id) / 365;
+      q.interestExpense = c.debt * (c.rate + coBkProtAdj(c.id)) / 365 + securedInterestOf(c.id) / 365; // v31 J7: +4pp while the competitor is in Bankruptcy Protection
       q.interestIncome = Math.max(0, c.cash) * s.base / 365;
       q.int = q.interestExpense - q.interestIncome;
       q.ni = q.noi - q.interestExpense + q.interestIncome;
@@ -3994,7 +4157,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     // fires when cash goes negative, but the daily credit slows the slide).
     const pIntInc = Math.max(0, S.pCash || 0) * s.base / 365; S.pCash = (S.pCash || 0) + pIntInc; pPost('intInc', pIntInc);
     // v24: personal loan interest accrues daily, like company loans, and is paid from personal cash (a personal expense, in personal NI)
-    (S.pLoans || []).forEach(l => { const i = l.p * l.r / 365; S.pCash = (S.pCash || 0) - i; pPost('intExp', -i); });
+    (S.pLoans || []).forEach(l => { const i = l.p * (l.r + pGraceAdj()) / 365; S.pCash = (S.pCash || 0) - i; pPost('intExp', -i); }); // v31 J7: +4pp on personal loans while the Player is in their (grace-period) protection
     // v25: HNWIs' personal cash earns the same daily interest income at the risk-free rate.
     (S.hnwi || []).forEach(h => { h.cash = (h.cash || 0) + Math.max(0, h.cash || 0) * s.base / 365; });
     if ((S.pCash || 0) < 0 && (S.pLoans || []).some(l => l.p > 0)) startPersonalGrace('interest'); // v25 (H): interest-driven negative personal cash starts the grace period (it is not left to drift until maturity)
@@ -4097,6 +4260,16 @@ function monthly() {
       s.bsEndPriorYr = Object.assign({ label: 'Dec ' + completedYr }, bsSnap('p'));
     }
     s.bsCurMonth = Object.assign({ m: s.m, label: monthLabel(s.m) }, bsSnap('p'));
+    // v31 J9 (item 18): monthly living expenses — annual/12 by quality of
+    // life (default Comfortable $100,000/yr), deducted from personal cash
+    // and posted as an expense line on the Personal Income Statement.
+    // Charged BEFORE mtmPersonal() (below), so it posts into the month
+    // just closed (the expense belongs to the month just lived through)
+    // and shows in the Personal IS 'Last month' column after the roll.
+    // If it drives personal cash negative while personal loans are
+    // outstanding, the interest-default grace trigger in tick() fires on
+    // the next day, exactly as loan interest does.
+    chargeLivingExpenses();
     // v24: market month-end — MTM first (it rolls the personal monthly statement, so the salary/dividend below land in the new month), then CEO salary, then quarterly dividends
     mtmPersonal();
     payCeoSalaries();
@@ -4121,7 +4294,9 @@ function monthly() {
     debtMonthly();
     checkUpzoning();
     scenStep(); // v23 F: scenario end/start roll happens BEFORE the economy update, so the modifiers below bite in the same month
+    scenHintMonthly(); // v31 J11: themed hint headline while a scenario is active (never names it)
 
+    macroTargetMonthly(); // v31 J2: the macro-sentiment target is re-drawn once a month
     const el0 = ecoLabel();
     s.eco = nextEco(s.eco);
     if (ecoLabel() !== el0) log('Economy now: ' + ecoLabel());
@@ -4172,6 +4347,7 @@ function monthly() {
     // settle the renovation cost overrun, reset Year Built, start lease-up.
     Object.values(s.b).forEach(b => {
       if (b.renoUntil != null && b.renoUntil <= s.m) {
+        if (b.renoCip) { b.basis = (b.basis || b.cost || 0) + b.renoCip; b.cost = b.basis; b.renoCip = 0; } // v31 J4: renovation spend converts from Construction in Progress to basis on completion (the overrun adjustment below still applies on top)
         applyConstructionCostAdjustment(b, { budget: b.renoBudget, flag: 'renoAdjApplied', label: 'renovation' });
         b.yb = yrN();
         b.ls = s.m;
@@ -4262,7 +4438,7 @@ function monthly() {
     const s = S, k = K(b.x, b.y);
     const isP = b.o === 'p', own = (!isP && b.o !== 'g') ? compOf(b.o) : null;
     const retainedLandBasis = Math.max(0, Number(b.landBasis || (s.land[k] && s.land[k].basis) || 0));
-    const bookLoss = Math.max(0, bookBasis(b) - retainedLandBasis);   // building book value written off (land stays)
+    const bookLoss = Math.max(0, bookBasis(b) + renoCipNow(b) - retainedLandBasis);   // building book value written off (land stays)
     const mort = Math.max(0, b.mort || 0);
     releaseReserves(b.o, b); // v8: the building leaves the portfolio — its restricted reserves are released
     // v8: the true rebuild cost is computed once and shown in the message.
@@ -4341,7 +4517,7 @@ function monthly() {
     }
     releaseReserves(actorId, b); // v8: the demolished building's restricted reserves return to unrestricted cash
     const retainedLandBasis = Math.max(0, Number(b.landBasis || (S.land[k] && S.land[k].basis) || 0));
-    coPostWriteoff(actorId, Math.max(0, bookBasis(b) - retainedLandBasis)); // v27 B: the write-off posts to the ACTOR's income statement — for 'p' via postPlayerWriteoff, else to the competitor's mtd/ytd disposalLoss (an AI demolition previously posted nothing)
+    coPostWriteoff(actorId, Math.max(0, bookBasis(b) + renoCipNow(b) - retainedLandBasis)); // v27 B: the write-off posts to the ACTOR's income statement — for 'p' via postPlayerWriteoff, else to the competitor's mtd/ytd disposalLoss (an AI demolition previously posted nothing)
     delete S.b[k];
     S.land[k] = { x: b.x, y: b.y, o: actorId, basis: retainedLandBasis };
     if (isPlayerCo) {
@@ -4608,7 +4784,7 @@ function monthly() {
       const buyer = buyers[0] || null;
       const price = buyer ? buyer.price : value * 0.90;
       const mortgage = Math.min(b.mort || 0, price);
-      const gain = price - bookBasis(b);
+      const gain = price - (bookBasis(b) + renoCipNow(b)); // v31 J4: a building sold mid-renovation carries its CIP spend in its book value
       releaseReserves(c.id, b); // v8: the disposed building's restricted reserves return to unrestricted cash
       b.mort = 0;
       c.cash += price - mortgage;
@@ -4617,6 +4793,7 @@ function monthly() {
         b.basis = price; b.landBasis = Math.min(price, landVal(b.x,b.y)); b.how='Bought'; b.ya=yrN();
         b.o = buyer.x.id;
       } else b.o = 'g';
+      b.renoCip = 0; // v31 J4: any in-progress renovation spend is settled by the disposal
       s.land[K(b.x,b.y)] = { x:b.x, y:b.y, o:b.o, basis:b.landBasis || landVal(b.x,b.y) };
       log(c.name + ' disposed of ' + fmtWithUnit(price,b.u,'property') + ' at ' + b.x + ',' + b.y +
         ' after annual portfolio review (' + (target.distress ? 'debt-service / leverage concern' : 'below-hurdle asset') + ').','c');
@@ -5316,6 +5493,7 @@ function monthly() {
      modal, 2x2 / 3x3 parcel assemblage entitlements, and Property NOI breakdown.
      =========================================================================== */
   let MB = [], resumeSpd = 0;
+  let buildUnitsSel = 0; // v31 J12 (item 22): units chosen in the build dialog (0 = not choosing; consumed by act('build'))
 
   // v20 C: the browser-alert shim is REMOVED and replaced by two
   // in-game primitives. notice() is the blocking path — exactly what the
@@ -5358,6 +5536,7 @@ function monthly() {
   function modalAct(i) {
     const f = MB[i][1];
     $('modal').hidden = true;
+    $('modal').classList.remove('chart-full'); // v31 item 1: the 30-year price chart uses a full-window modal variant; any close restores the normal size
     document.documentElement.style.overflow = '';
     const r = resumeSpd;
     resumeSpd = 0;
@@ -5443,7 +5622,7 @@ function monthly() {
           if (coCash(S.ctrl) < costExistingOnly) return notice('Insufficient cash (' + fmt(coCash(S.ctrl)) + ') for renovation cost of ' + fmtWithUnit(costExistingOnly, b.u) + '.');
           addCoCash(S.ctrl, -costExistingOnly);
           S.cum.build += costExistingOnly;
-          b.basis = (b.basis || b.cost || 0) + costExistingOnly; b.cost = b.basis;
+          b.renoCip = (b.renoCip || 0) + costExistingOnly; // v31 J4: renovation spend sits in Construction in Progress until the renovation completes (basis is untouched until then)
           // v9: renovation takes 6-12 months of downtime (no rental income),
           // then a 6-month lease-up from 5% occupancy. Year Built resets when
           // the work finishes, and the renovation cost can overrun at completion.
@@ -5471,7 +5650,7 @@ function monthly() {
           S.cum.build += costWithAdd;
           b.u += addUnits;
           b.stories = heightFor(b); // v17 B: Height recalculates from the new unit count; the design never changes
-          b.basis = (b.basis || b.cost || 0) + costWithAdd; b.cost = b.basis;
+          b.renoCip = (b.renoCip || 0) + costWithAdd; // v31 J4: as (i) — the whole renovation + expansion spend is CIP until completion
           // v9: same downtime / lease-up as option (i), with a 10-month lease-up.
           const downtime = 6 + Math.floor(Math.random() * 7);
           b.renoUntil = S.m + downtime;
@@ -5652,11 +5831,41 @@ function monthly() {
       ]);
   }
 
+  /** v31 J12 (item 22): choose how many units to build — a slider from a
+    sensible minimum (max(1, 10% of maxPu)) to the full zoning maximum.
+    The land price stays based on FULL air rights (landVal uses
+    maxAllowedUnits no matter how few units are built), so building fewer
+    units saves construction cost only. The dialog is a modal, so the sim
+    is paused while the player chooses; 'Continue to financing' hands
+    over to financeDlg('build'), which prices the chosen units. */
+  function buildCostPreview() {
+    const el = $('buildCostPrev'), lbl = $('buildUnitsLbl');
+    if (!el || !sel) return;
+    const k = K(...sel);
+    const ownsLand = S.land && S.land[k] && S.land[k].o === S.ctrl;
+    const land = ownsLand ? 0 : landVal(...sel);
+    const c = buildCost(...sel, buildUnitsSel);
+    if (lbl) lbl.textContent = buildUnitsSel + ' units';
+    el.innerHTML = 'Total development cost: <b>' + fmt(c) + '</b> (land ' + fmt(land) + ' at full air rights' + (ownsLand ? ' — already owned, no land cost' : '') + ' + construction ' + fmt(c - land) + ') · delivery in ~' + bm(buildUnitsSel) + ' months (' + monthLabel(S.m + bm(buildUnitsSel)) + '). Cash available: ' + fmt(coCash(S.ctrl)) + '.';
+  }
+  function buildDlg() {
+    const k = sel && K(...sel); if (!k) return;
+    const maxU = maxAllowedUnits(k);
+    const minU = Math.max(1, Math.floor(maxU / 10)); // v31 J12: minimum = 10% of the zoning maximum (at least 1 unit)
+    buildUnitsSel = maxU; // default = the old behaviour (build the maximum)
+    modal('Build — choose units (' + k + ')',
+      '<p>Zoning allows up to <b>' + maxU + ' units</b> here. You may build fewer — but the land price is fixed by the FULL air rights (' + fmt(landVal(...sel)) + '), so building fewer units does not make the land cheaper; it only saves construction cost.</p>'
+      + '<div class="row">Units: <input type="range" min="' + minU + '" max="' + maxU + '" step="1" value="' + maxU + '" oninput="buildUnitsSel=+this.value;buildCostPreview()" aria-label="Units to build"><span id="buildUnitsLbl">' + maxU + ' units</span></div>'
+      + '<div id="buildCostPrev" class="mut" style="margin-top:6px"></div>'
+      + '<p class="mut">Construction takes longer for more units; delivery and lease-up follow the usual schedule.</p>',
+      [['Continue to financing', () => { financeDlg('build'); }, 'g'], ['Cancel', () => { buildUnitsSel = 0; }, 'g']]);
+    buildCostPreview();
+  }
   /** Collects the player's cash-versus-secured-mortgage financing choice before an acquisition or development action. */
   function financeDlg(t) {
     const b = sel && S.b[K(...sel)];
     const bp = t === 'buy' && b ? buyPrice(b) : null;
-    const p = t === 'buy' ? (bp ? bp.price : 0) : (sel ? buildCost(...sel) : 0);
+    const p = t === 'buy' ? (bp ? bp.price : 0) : (sel ? buildCost(...sel, buildUnitsSel || undefined) : 0); // v31 J12: a build prices the CHOSEN units (land still at full air rights — buildCost charges landVal on maxAllowedUnits regardless)
     if (!p) return 0;
 
     const go = f => () => { FIN = f; ACT_OK = true; act(t); ACT_OK = false; FIN = 'cash'; };
@@ -5673,7 +5882,7 @@ function monthly() {
         : '<b>Seller premium: +' + bp.premiumPct + '%.</b> Market value <b>' + fmt(bp.market) + '</b> + ' + bp.premiumPct + '% premium <b>' + fmt(bp.premium) + '</b> = <b>' + fmt(bp.price) + '</b>.' + (bp.seller ? ' ' + bp.seller.name + ' is not distressed, so it will only sell above market value.' : ''))
         + '</p>' : '')
       + '<p>Choose financing method:</p><p><b>All cash:</b> no debt and no interest.</p><p><b>Non-recourse mortgage:</b> borrow ' + fmt(m) + ' (55% LTC), secured only by this building, at ' + pc(S.base + S.spr + A.mortPrem, 2) + ', interest-only with a 5-year balloon. You pay ' + fmt(p - m) + ' now.</p>'
-      + (t === 'build' ? '<p>Construction takes ' + bm(S.pu[K(...sel)]) + ' months (est. delivery ' + monthLabel(S.m + bm(S.pu[K(...sel)])) + '), followed by 10–18 months lease-up from 5% occupancy.</p>' : ''),
+      + (t === 'build' ? '<p>Construction takes ' + bm(buildUnitsSel || S.pu[K(...sel)]) + ' months (est. delivery ' + monthLabel(S.m + bm(buildUnitsSel || S.pu[K(...sel)])) + '), followed by 10–18 months lease-up from 5% occupancy.</p>' : ''),
       btns
     );
     return 1;
@@ -5709,6 +5918,7 @@ function monthly() {
     const uw = c ? (buyerUW || institutionalUnderwrite(c, { type:'acquisition', property:b, price:p })) : null;
     if (c && !uw.approved) return notice('The competitor no longer passes institutional underwriting for this transaction.');
     b.mort = 0;
+    if (b.renoCip) { b.basis = (b.basis || b.cost || 0) + b.renoCip; b.cost = b.basis; b.renoCip = 0; } // v31 J4: a mid-renovation sale folds the CIP spend into basis first (the buyer buys the work done so far)
     const basis = b.basis || b.cost || 0;
     const capGain = p - basis;
     coPostCG(S.ctrl, capGain); // v27 B: the realised gain posts to the CONTROLLED company's income statement (was postPlayerCapitalGain on 'p')
@@ -5820,6 +6030,7 @@ function monthly() {
         ? 'This parcel carries a ' + fmt(lien.mort) + ' mortgage lien (Event of Default; foreclosure sale ' + monthLabel(lien.fc) + '). Pay off the lien first, then you can build on or sell the land.' // v27 B: was 'p'
         : 'This parcel is encumbered by a mortgage lien held against its owner and is not for sale.');
     }
+    if (t === 'build' && !ACT_OK && !buildUnitsSel) { buildDlg(); return; } // v31 J12: choose units before financing (the dialog sets buildUnitsSel, then financeDlg prices the chosen units)
     if ((t === 'buy' || t === 'build') && !ACT_OK && financeDlg(t)) return;
     const k = sel && K(...sel);
     const b = k && S.b[k];
@@ -5876,7 +6087,7 @@ function monthly() {
     if (t === 'sell' && b && b.o === S.ctrl && !b.done) return sellDialog(b); // v27 B: was 'p'
 
     if (t === 'build' && !b && sel) {
-      const u = maxAllowedUnits(k);
+      const u = buildUnitsSel || maxAllowedUnits(k); // v31 J12: fewer units than zoning allows (land price still on full air rights — see buildCost/landVal)
       const c = buildCost(...sel, u);
       if (coCash(S.ctrl) < c * (FIN === 'mort' ? 0.45 : 1)) {
         return notice('Developing ' + u + ' units here costs ' + fmtWithUnit(c, u) + ', but you only have ' + fmt(coCash(S.ctrl)) + ' cash.');
@@ -5905,6 +6116,7 @@ function monthly() {
         nb.mort = m; nb.mr = S.base + S.spr + A.mortPrem; nb.mm = S.m + 60;
         addCoCash(S.ctrl, m); S.cum.borrow += m; // v27 B: was S.cash
       }
+      buildUnitsSel = 0; // v31 J12: the units choice is consumed
     }
 
     if (t === 'borrow') {
@@ -9011,6 +9223,7 @@ function monthly() {
   // shows the last 5 years only as far as the log covers it — the
   // earliest years may already have scrolled off (see newsView()).
   let tickerExpanded = false;
+  let prevNewsTab = 'home'; // v31 J18: the tab open before '++' took the Player to the News tab — the News page's single '−' button returns there
   let newsFilter = { p: true, c: true, g: true, mk: true }; // v29 item 16: + Stock Market News (mk) — a market entry (logMkt, 04-module.js) shows only when BOTH its category checkbox AND this one are checked (the AND-rule)
   // v30 A3: "?" help buttons for long explanatory text. RULE (disclosed):
   // a descriptive / hint paragraph (a .mut div/p/span that EXPLAINS a
@@ -9045,6 +9258,13 @@ function monthly() {
     line.textContent = L.length ? L[0].d + ': ' + L[0].t : 'No events yet.';
     const btn = $('tickerExpandBtn');
     if (btn) btn.textContent = tickerExpanded ? '−' : '+';
+    // v31 J18 (item 16): on the News tab the bottom-right controls are a
+    // SINGLE '−' button (tickerBackBtn) instead of '+' and '++'.
+    const backBtn = $('tickerBackBtn');
+    if (backBtn) backBtn.hidden = tab !== 'news';
+    if (btn) btn.hidden = tab === 'news';
+    const fullBtn = $('tickerFullBtn');
+    if (fullBtn) fullBtn.hidden = tab === 'news';
     const exp = $('tickerExpanded');
     if (exp) exp.hidden = !tickerExpanded;
     if (tickerExpanded) {
@@ -9061,12 +9281,19 @@ function monthly() {
   // It collapses the expanded ticker first.
   function showNewsTab() {
     sfx('click');
+    prevNewsTab = tab; // v31 J18 (item 16): remember where the Player came from
     tab = 'news'; tickerExpanded = false;
     ['home', 'map', 'fin', 'rank', 'econ', 'pf', 'dbg', 'news', 'ach', 'mkt'].forEach(t => $('t-' + t).hidden = t !== tab);
     markTabOn();
     render();
   }
   function setNewsFilter(k, v) { newsFilter[k] = !!v; render(); }
+  function backFromNews() { // v31 J18 (item 16): the News page's single '−' button — back to the tab open before '++'
+    sfx('click');
+    tab = prevNewsTab || 'home'; tickerExpanded = false;
+    ['home', 'map', 'fin', 'rank', 'econ', 'pf', 'dbg', 'news', 'ach', 'mkt'].forEach(t => $('t-' + t).hidden = t !== tab);
+    markTabOn(); render();
+  }
   function newsView() {
     const cutoff = S.m - 60; // last 5 years = the last 60 simulation months
     const L = S.log.filter(x => typeof x === 'object' && (x.m == null || x.m >= cutoff) && newsVisible(x)); // v29 item 16(a): AND-rule (see newsVisible)
@@ -9272,7 +9499,7 @@ function monthly() {
     $('side').innerHTML = h;
   }
 
-  function isRows(a, cols) { // v29 item 14: optional cols = the value-column indexes to show (page 1 [0,1,2] / page 2 [3,4,5] on the Finance + Competitor Income Statements — the first column, the line label, is frozen on both pages); a null entry renders '—' (Competitor Last-Month before its first quarterly earnings release, item 12)
+  function isRows(a, cols) { // v29 item 14: optional cols = the value-column indexes to show (first set [0,1,2] / second set [3,4,5] on the Finance + Competitor Income Statements — the first column, the line label, is frozen on both sets); a null entry renders '—' (Competitor Last-Month before its first quarterly earnings release, item 12)
     const idx = cols || [0, 1, 2, 3, 4, 5];
     const cell = (x, f) => x == null ? '—' : f(x);
     return tr('Gross potential rent', ...idx.map(i => cell(a[i], x => fmt(x.gpr))))
@@ -9307,7 +9534,7 @@ function monthly() {
     if (!coId) return r; // no company — property operations only (all rank() callers pass an id)
     vacantLandOf(coId).forEach(l => { const ltx = vacantLandTax(l.x, l.y); addAcc(r, { tx: ltx, txLand: ltx, noi: -ltx }); });
     (coId === 'p' ? mine() : cbs(coOf(coId))).filter(b => b.done).forEach(b => { const ltx = developmentLandTax(b); addAcc(r, { tx: ltx, txLand: ltx, noi: -ltx }); });
-    r.interestExpense = (coId === 'p' ? S.loans.reduce((t, l) => t + l.p * l.r, 0) : ((coOf(coId) || {}).debt || 0) * ((coOf(coId) || {}).rate || 0)) + securedInterestOf(coId);
+    r.interestExpense = (coId === 'p' ? S.loans.reduce((t, l) => t + l.p * (l.r + coBkProtAdj('p')), 0) : ((coOf(coId) || {}).debt || 0) * (((coOf(coId) || {}).rate || 0) + coBkProtAdj(coId))) + securedInterestOf(coId); // v31 J7: +4pp while in Bankruptcy Protection
     r.interestIncome = Math.max(0, coCash(coId)) * S.base;
     r.otherFinanceExpense = 0;
     r.int = r.interestExpense - r.interestIncome;
@@ -9343,14 +9570,25 @@ function monthly() {
     const l = cbs(c), bu = l.filter(b => !b.done);
     const cash = c.cash;
     const prop = bu.reduce((t,b) => t + bookBasis(b), 0);
-    const ci = l.filter(b => b.done).reduce((t,b) => t + bookBasis(b), 0);
+    const ci = bookCipVal(c.id); // v31 J4: CIP includes renovation spend in progress
     const land = bookLandValOf(c.id);
     const reserveCash = c.reserveCash || 0;
     const inv = coInvVal(c.id); // v25: investments in other companies (at the prior month's price)
     const totAssets = cash + reserveCash + prop + ci + land + inv;
     const secDebt = mortC(c), unsecDebt = Math.max(0, c.debt || 0), totDebt = secDebt + unsecDebt;
-    const eq = totAssets - totDebt;
-    return { cash, reserveCash, prop, ci, land, inv, totAssets, secDebt, unsecDebt, totDebt, eq, bldgCount: bu.length };
+    // v31 J5 (item 9): a competitor's GAAP view now shows REAL contributed
+    // capital (S.coContrib, seeded at founding) and market values instead
+    // of 0s and a plug. Competitors carry no retained-earnings ledger, so
+    // RE is DERIVED as assets - debt - contrib (disclosed); equity is
+    // contrib + RE, which equals assets - debt by construction.
+    const marketProp = bu.reduce((t, b) => t + ps(b).val, 0);
+    const marketLand = vacantLandValOf(c.id);
+    const marketTotAssets = cash + reserveCash + marketProp + ci + marketLand + inv;
+    const contributedCapital = contribOf(c.id);
+    const retainedEarnings = totAssets - totDebt - contributedCapital;
+    const eq = contributedCapital + retainedEarnings;
+    const balanceCheck = totAssets - totDebt - eq; // 0 by construction (derived RE)
+    return { cash, reserveCash, prop, ci, land, inv, marketProp, marketLand, marketTotAssets, totAssets, secDebt, unsecDebt, totDebt, contributedCapital, retainedEarnings, eq, balanceCheck, bldgCount: bu.length };
   }
 
   function ensureBsHistory() {
@@ -9390,8 +9628,8 @@ function monthly() {
     const secured = ownerId === 'p' ? mortSum() : mortC(coOf(ownerId));
     const unsecured = ownerId === 'p' ? S.loans.reduce((t, l) => t + l.p, 0) : ((coOf(ownerId) || {}).debt || 0);
     const totalDebt = secured + unsecured;
-    const annualInterest = (ownerId === 'p' ? S.loans.reduce((t, l) => t + l.p * l.r, 0) : ((coOf(ownerId) || {}).debt || 0) * ((coOf(ownerId) || {}).rate || 0))
-      + securedInterestOf(ownerId);
+    const annualInterest = (ownerId === 'p' ? S.loans.reduce((t, l) => t + l.p * (l.r + coBkProtAdj('p')), 0) : ((coOf(ownerId) || {}).debt || 0) * (((coOf(ownerId) || {}).rate || 0) + coBkProtAdj(ownerId)))
+      + securedInterestOf(ownerId); // v31 J7: +4pp while in Bankruptcy Protection (securedInterestOf already carries the mortgage-default +4pp)
     return {
       ...op, secured, unsecured, totalDebt, annualInterest,
       ltv: op.value > 0 ? secured / op.value : 0,
@@ -9714,7 +9952,9 @@ function monthly() {
   // Company Income Statement / Company Balance Sheet). Same tables as before.
   function pIsHtml() {
     const pIncLm = S.pLm || pInc0(), pIncYtd = S.pYtd || pInc0(), pIncPy = S.pY || pInc0(), pIncPy2 = S.pY2 || pInc0();
-    return '<div class="card sc"><h3>Personal Income Statement ' + helpBtn('fin-pis') + '</h3><div class="mut"' + helpHide('fin-pis') + '>Your personal income — CEO pay, dividends, trading gains, mark-to-market and personal loan interest. The win is PERSONAL net worth $1B.</div><table><tr><th>Personal income</th><th>Last month</th><th>YTD</th><th>Prior year</th><th>Year before</th></tr>'
+    return '<div class="card sc"><h3>Personal Income Statement ' + helpBtn('fin-pis') + '</h3><div class="mut"' + helpHide('fin-pis') + '>Your personal income — CEO pay, dividends, trading gains, mark-to-market and personal loan interest. The win is PERSONAL net worth $1B.</div>'
+      + '<div class="row" style="margin-top:6px">Quality of life: <select onchange="setLivingLevel(this.value);this.blur()" aria-label="Quality of life">' + ['impoverished', 'middle', 'comfortable', 'luxury'].map(l => '<option value="' + l + '"' + (S.livingLevel === l ? ' selected' : '') + '>' + levelLabel(l) + ' — ' + fmt(LIVING_LEVELS[l]) + '/yr (' + fmt(LIVING_LEVELS[l] / 12) + '/mo)</option>').join('') + '</select><span class="mut">Charged monthly from personal cash (current: ' + fmt(livingMonthly()) + '/mo). If it drives your cash negative while you owe personal loans, the 6-month personal-loan grace period starts, as with loan interest.</span></div>' // v31 J9: the level selector lives here (Finance tab, Personal Income Statement)
+      + '<table><tr><th>Personal income</th><th>Last month</th><th>YTD</th><th>Prior year</th><th>Year before</th></tr>'
       + tr('CEO salary', fmt(pIncLm.salary || 0), fmt(pIncYtd.salary || 0), fmt(pIncPy.salary || 0), fmt(pIncPy2.salary || 0))
       + tr('CEO year-end bonus', fmt(pIncLm.bonus || 0), fmt(pIncYtd.bonus || 0), fmt(pIncPy.bonus || 0), fmt(pIncPy2.bonus || 0))
       + tr('Dividends received', fmt(pIncLm.div || 0), fmt(pIncYtd.div || 0), fmt(pIncPy.div || 0), fmt(pIncPy2.div || 0))
@@ -9722,6 +9962,7 @@ function monthly() {
       + tr('Unrealised gains — mark-to-market', fmt(pIncLm.mtm || 0), fmt(pIncYtd.mtm || 0), fmt(pIncPy.mtm || 0), fmt(pIncPy2.mtm || 0))
       + tr('Interest income on personal cash', fmt(pIncLm.intInc || 0), fmt(pIncYtd.intInc || 0), fmt(pIncPy.intInc || 0), fmt(pIncPy2.intInc || 0))
       + tr('Personal loan interest', fmt(pIncLm.intExp || 0), fmt(pIncYtd.intExp || 0), fmt(pIncPy.intExp || 0), fmt(pIncPy2.intExp || 0))
+      + tr('Living expenses (' + levelLabel(S.livingLevel) + ' — ' + fmt(livingAnnual()) + '/yr)', fmt(pIncLm.living || 0), fmt(pIncYtd.living || 0), fmt(pIncPy.living || 0), fmt(pIncPy2.living || 0)) // v31 J9: monthly fixed expense by quality of life (annual/12), deducted from personal cash
       + tr('<b>Personal net income</b>', '<b>' + fmt(pIncLm.ni || 0) + '</b>', '<b>' + fmt(pIncYtd.ni || 0) + '</b>', '<b>' + fmt(pIncPy.ni || 0) + '</b>', '<b>' + fmt(pIncPy2.ni || 0) + '</b>')
       + '</table></div>';
   }
@@ -9742,10 +9983,10 @@ function monthly() {
   // borrow/repay function, now grouped with the portfolio-level debt below).
   function pLoanCardHtml() {
     return '<div class="card sc"><h3>Personal Recourse Debt — Personal Loans, 5-Year ' + helpBtn('fin-ploan') + '</h3>'
-      + '<div class="mut"' + helpHide('fin-ploan') + '>Rate: risk-free + 250bps = <b>' + pc(pLoanRate(), 2) + '</b> (fixed when you borrow). Cap: personal debt ≤ 50% of personal assets (cash + holdings at market value) = <b>' + fmt(pLoanCap()) + '</b>. Available to borrow: <b>' + fmt(pLoanAvail()) + '</b>. Interest accrues daily and is paid from personal cash. Personal cash itself earns interest income at the risk-free rate (accrued daily), which partly offsets the loan interest. A loan that matures unpaid enters a 6-month grace period before personal bankruptcy.</div>'
-      + '<div class="row" style="margin-top:6px">Borrow: <input type="number" value="' + pLoanAmt + '" step="100000" oninput="pLoanAmt=+this.value"><button class="g" onclick="borrowPersonal(pLoanAmt)">Borrow personally</button></div>'
-      + '<div class="row" style="margin-top:6px">Repay: <input type="number" value="' + pRepayAmt + '" step="100000" oninput="pRepayAmt=+this.value"><button class="g" onclick="repayPersonal(pRepayAmt)">Repay personal debt (no penalty)</button></div>'
-      + ((S.pLoans || []).length ? '<table style="margin-top:6px">' + S.pLoans.map((l, i) => tr('Personal loan ' + (i + 1), fmt(l.p), pc(l.r, 2), fmt(l.p * l.r / 12) + '/mo', l.mm ? 'matures ' + monthLabel(l.mm) : '')).join('') + '</table>' : '<p class="mut" style="margin-top:6px">No personal loans outstanding.</p>')
+      + '<div class="mut"' + helpHide('fin-ploan') + '>Rate: risk-free + 250bps = <b>' + pc(pLoanRate() + pGraceAdj(), 2) + '</b> (fixed when you borrow; +4pp while a personal loan is in its grace period — v31). Cap: personal debt ≤ 50% of personal assets (cash + holdings at market value) = <b>' + fmt(pLoanCap()) + '</b>. Available to borrow: <b>' + fmt(pLoanAvail()) + '</b>. Interest accrues daily and is paid from personal cash. Personal cash itself earns interest income at the risk-free rate (accrued daily), which partly offsets the loan interest. A loan that matures unpaid enters a 6-month grace period before personal bankruptcy.</div>'
+      + '<div class="row" style="margin-top:6px">Borrow: <input type="range" min="0" max="100" step="1" value="' + Math.round(100 * pLoanAmt / Math.max(1, pLoanAvail())) + '" oninput="pLoanAmt=Math.round(pLoanAvail()*this.value/100);document.getElementById(\'pLoanAmtLbl\').textContent=fmt(pLoanAmt)" aria-label="Borrow percent of available"><span id="pLoanAmtLbl">' + fmt(pLoanAmt) + '</span><button class="g" onclick="borrowPersonal(pLoanAmt)">Borrow personally</button></div>' // v31 J14: slider 0-100% of available headroom (was a typed $ input)
+      + '<div class="row" style="margin-top:6px">Repay: <input type="range" min="0" max="100" step="1" value="' + Math.round(100 * pRepayAmt / Math.max(1, pDebt())) + '" oninput="pRepayAmt=Math.round(pDebt()*this.value/100);document.getElementById(\'pRepayAmtLbl\').textContent=fmt(pRepayAmt)" aria-label="Repay percent of personal debt"><span id="pRepayAmtLbl">' + fmt(pRepayAmt) + '</span><button class="g" onclick="repayPersonal(pRepayAmt)">Repay personal debt (no penalty)</button></div>' // v31 J14: slider 0-100% of personal debt outstanding
+      + ((S.pLoans || []).length ? '<table style="margin-top:6px">' + S.pLoans.map((l, i) => tr('Personal loan ' + (i + 1), fmt(l.p), pc(l.r, 2), fmt(l.p * (l.r + pGraceAdj()) / 12) + '/mo' + (pGraceAdj() > 0 ? ' (+4pp in grace)' : ''), l.mm ? 'matures ' + monthLabel(l.mm) : '')).join('') + '</table>' : '<p class="mut" style="margin-top:6px">No personal loans outstanding.</p>') // v31 J7: the /mo figure is the EFFECTIVE rate (contract + 4pp in grace)
       + '</div>';
   }
   // v26 G(iii): Recourse Loans — one collapsible section (the "Show full financials"
@@ -9809,7 +10050,7 @@ function monthly() {
     const p2 = pfData.map(d => tr(d.label, d.basis, d.gain, d.pct)).join('');
     return pfData.length
       ? '<h3 style="margin-top:10px">Your Portfolio</h3>'
-        + '<div class="tbl-pg"><button class="g ' + (pfHoldPg === 0 ? 'on' : '') + '" onclick="pfHoldPg=0;render()">Page 1: Shares · Price · Value</button><button class="g ' + (pfHoldPg === 1 ? 'on' : '') + '" onclick="pfHoldPg=1;render()">Page 2: Basis · Gain · % Assets</button><span class="mut">Page ' + (pfHoldPg + 1) + ' of 2 — first column frozen (sticky)</span></div>'
+        + '<div class="tbl-pg"><button class="g ' + (pfHoldPg === 0 ? 'on' : '') + '" onclick="pfHoldPg=0;render()">Shares · Price · Value</button><button class="g ' + (pfHoldPg === 1 ? 'on' : '') + '" onclick="pfHoldPg=1;render()">Basis · Gain · % Assets</button><span class="mut">Showing: ' + (pfHoldPg === 0 ? 'Shares · Price · Value' : 'Basis · Gain · % Assets') + ' — first column frozen (sticky)</span></div>'
         + (pfHoldPg === 0 ? '<table><tr><th>Holding</th><th>Shares</th><th>Price</th><th>Market value</th></tr>' + p1 + '</table>' : '<table><tr><th>Holding</th><th>Cost basis</th><th>Unrealised gain</th><th>% of personal assets</th></tr>' + p2 + '</table>')
         + '<div class="mut" style="margin-top:6px">Total holdings at market value: <b>' + fmt(pHoldVal()) + '</b> (revalued monthly — the change is unrealised gain/loss on your personal income statement, under "Show Full Financials" below).</div>'
       : '<p class="mut" style="margin-top:8px">You hold no shares.</p>';
@@ -9866,19 +10107,19 @@ function monthly() {
       const c = coOf(S.ctrl), lim = coMaxDebt(S.ctrl), d = coDebt(S.ctrl);
       return '<div class="card sc"><h3>Portfolio-Level Recourse Unsecured Debt ' + helpBtn('fin-debt') + '</h3>'
         + (c.bkProt != null ? '<p class="bad" style="font-weight:700">\u26a0 Bankruptcy Protection Period \u2014 your cash is negative. Sell property to raise cash before ' + monthLabel(c.bkProt + 6) + ' (' + Math.max(0, c.bkProt + 6 - S.m) + ' months left), or you will go bankrupt.</p>' : '')
-        + '<div class="row">New unsecured loan: <input type="number" value="' + loanAmt + '" step="100000" oninput="loanAmt=+this.value"><button onclick="act(\'borrow\')">Borrow unsecured at ' + pc(c.rate, 2) + '</button></div>'
+        + '<div class="row">New unsecured loan: <input type="range" min="0" max="100" step="1" value="' + Math.round(100 * loanAmt / Math.max(1, coBorrowHeadroom(S.ctrl))) + '" oninput="loanAmt=Math.round(coBorrowHeadroom(S.ctrl)*this.value/100);document.getElementById(\'loanAmtLbl\').textContent=fmt(loanAmt)" aria-label="Borrow percent of available headroom"><span id="loanAmtLbl">' + fmt(loanAmt) + '</span><button onclick="act(\'borrow\')">Borrow unsecured at ' + pc(c.rate + coBkProtAdj(S.ctrl), 2) + '</button></div>' // v31 J14: slider 0-100% of borrowing headroom; rate shown is the EFFECTIVE rate (+4pp in Bankruptcy Protection — v31 J7)
         + '<div class="mut"' + helpHide('fin-debt') + '>5-year term, interest-only balloon, 1.0% prepayment penalty before maturity. Max debt: ' + fmt(lim) + ' (70% of Non-GAAP Market Value assets). Available: ' + fmt(Math.max(0, lim - d)) + '.</div>'
-        + '<table>' + tr('Unsecured debt', fmt(c.debt), pc(c.rate, 2), fmt(c.debt * c.rate / 12) + '/mo', c.dm ? 'matures ' + monthLabel(c.dm) : '') + '</table>'
-        + '<div class="row" style="margin-top:6px">Repay: <input type="number" value="' + repAmt + '" step="100000" oninput="repAmt=+this.value"><button class="g" onclick="act(\'repay\')">Repay unsecured debt (1% penalty before maturity)</button></div>'
+        + '<table>' + tr('Unsecured debt', fmt(c.debt), pc(c.rate, 2), fmt(c.debt * (c.rate + coBkProtAdj(S.ctrl)) / 12) + '/mo' + (coBkProtAdj(S.ctrl) > 0 ? ' (+4pp in protection)' : ''), c.dm ? 'matures ' + monthLabel(c.dm) : '') + '</table>'
+        + '<div class="row" style="margin-top:6px">Repay: <input type="range" min="0" max="100" step="1" value="' + Math.round(100 * repAmt / Math.max(1, coUnsecDebt(S.ctrl))) + '" oninput="repAmt=Math.round(coUnsecDebt(S.ctrl)*this.value/100);document.getElementById(\'repAmtLbl\').textContent=fmt(repAmt)" aria-label="Repay percent of unsecured debt"><span id="repAmtLbl">' + fmt(repAmt) + '</span><button class="g" onclick="act(\'repay\')">Repay unsecured debt (1% penalty before maturity)</button></div>' // v31 J14: slider 0-100% of unsecured debt outstanding
         + '<p class="mut" style="margin-top:8px"' + helpHide('fin-debt') + '>Tip: Property-level Non-recourse Mortgage Debt is borrowed against a single property — use Actions \u25bc on the Real Estate tab (Mortgage), or select the property in The City.</p></div>';
     }
     const lim = maxDebt(), d = debt();
     return '<div class="card sc"><h3>Portfolio-Level Recourse Unsecured Debt ' + helpBtn('fin-debt') + '</h3>'
       + (S.bkProt != null ? '<p class="bad" style="font-weight:700">\u26a0 Bankruptcy Protection Period \u2014 your cash is negative. Sell property to raise cash before ' + monthLabel(S.bkProt + 6) + ' (' + Math.max(0, S.bkProt + 6 - S.m) + ' months left), or you will go bankrupt.</p>' : '')
-      + '<div class="row">New unsecured loan: <input type="number" value="' + loanAmt + '" step="100000" oninput="loanAmt=+this.value"><button onclick="act(\'borrow\')">Borrow unsecured at ' + pc(S.base + S.spr, 2) + '</button></div>'
+      + '<div class="row">New unsecured loan: <input type="range" min="0" max="100" step="1" value="' + Math.round(100 * loanAmt / Math.max(1, coBorrowHeadroom('p'))) + '" oninput="loanAmt=Math.round(coBorrowHeadroom(\'p\')*this.value/100);document.getElementById(\'loanAmtLbl\').textContent=fmt(loanAmt)" aria-label="Borrow percent of available headroom"><span id="loanAmtLbl">' + fmt(loanAmt) + '</span><button onclick="act(\'borrow\')">Borrow unsecured at ' + pc(S.base + S.spr + coBkProtAdj('p'), 2) + '</button></div>' // v31 J14: slider 0-100% of borrowing headroom; rate shown is the EFFECTIVE rate (+4pp in Bankruptcy Protection — v31 J7)
       + '<div class="mut"' + helpHide('fin-debt') + '>5-year term, interest-only balloon, 1.0% prepayment penalty before maturity. Max debt: ' + fmt(lim) + ' (70% of Non-GAAP Market Value assets). Available: ' + fmt(Math.max(0, lim - d)) + '.</div>'
-      + '<table>' + S.loans.map((l, i) => tr('Unsecured loan ' + (i + 1), fmt(l.p), pc(l.r, 2), fmt(l.p * l.r / 12) + '/mo', l.mm ? 'matures ' + monthLabel(l.mm) : '')).join('') + '</table>'
-      + '<div class="row" style="margin-top:6px">Repay: <input type="number" value="' + repAmt + '" step="100000" oninput="repAmt=+this.value"><button class="g" onclick="act(\'repay\')">Repay unsecured debt (1% penalty before maturity)</button></div>'
+      + '<table>' + S.loans.map((l, i) => tr('Unsecured loan ' + (i + 1), fmt(l.p), pc(l.r, 2), fmt(l.p * (l.r + coBkProtAdj('p')) / 12) + '/mo' + (coBkProtAdj('p') > 0 ? ' (+4pp in protection)' : ''), l.mm ? 'matures ' + monthLabel(l.mm) : '')).join('') + '</table>'
+      + '<div class="row" style="margin-top:6px">Repay: <input type="range" min="0" max="100" step="1" value="' + Math.round(100 * repAmt / Math.max(1, coUnsecDebt('p'))) + '" oninput="repAmt=Math.round(coUnsecDebt(\'p\')*this.value/100);document.getElementById(\'repAmtLbl\').textContent=fmt(repAmt)" aria-label="Repay percent of unsecured debt"><span id="repAmtLbl">' + fmt(repAmt) + '</span><button class="g" onclick="act(\'repay\')">Repay unsecured debt (1% penalty before maturity)</button></div>' // v31 J14: slider 0-100% of unsecured debt outstanding
       + '<p class="mut" style="margin-top:8px"' + helpHide('fin-debt') + '>Tip: Property-level Non-recourse Mortgage Debt is borrowed against a single property — use Actions \u25bc on the Real Estate tab (Mortgage), or select the property in The City.</p></div>';
   }
   // v23 C: the "Show full financials" toggle sits BELOW the Debt section
@@ -9900,7 +10141,7 @@ function monthly() {
       pr.forEach(b => { const p = ps(b); addAcc(rr, { gpr: p.gpr, vl: p.vl, egi: p.egi, tx: p.tx, txBuilding: p.tx, ins: p.ins, mgmt: p.mgmt, maint: p.maint, util: p.util, admin: p.admin, payroll: p.payroll, ox: p.ox, reserve: p.reserve, noi: p.noi }); });
       vacantLandOf(ctrl).forEach(l => { const ltx = vacantLandTax(l.x, l.y); addAcc(rr, { tx: ltx, txLand: ltx, noi: -ltx }); });
       ctrlMine().filter(b => b.done).forEach(b => { const ltx = developmentLandTax(b); addAcc(rr, { tx: ltx, txLand: ltx, noi: -ltx }); });
-      rr.interestExpense = (ctrl === 'p' ? S.loans.reduce((t, l) => t + l.p * l.r, 0) : ((coOf(ctrl) || {}).debt || 0) * ((coOf(ctrl) || {}).rate || 0)) + securedInterestOf(ctrl);
+      rr.interestExpense = (ctrl === 'p' ? S.loans.reduce((t, l) => t + l.p * (l.r + coBkProtAdj('p')), 0) : ((coOf(ctrl) || {}).debt || 0) * (((coOf(ctrl) || {}).rate || 0) + coBkProtAdj(ctrl))) + securedInterestOf(ctrl); // v31 J7: +4pp while in Bankruptcy Protection
       rr.interestIncome = Math.max(0, coCash(ctrl)) * S.base;
       rr.otherFinanceExpense = 0;
       rr.int = rr.interestExpense - rr.interestIncome;
@@ -9932,7 +10173,7 @@ function monthly() {
       + '<div class="row sub-tabs" style="margin-bottom:8px">'
       + [['is', 'Company Income Statement'], ['bs', 'Company Balance Sheet'], ['pis', 'Personal Income Statement'], ['pbs', 'Personal Balance Sheet']].map(x => '<button class="g ' + (finTab === x[0] ? 'on' : '') + '" onclick="finTab=\'' + x[0] + '\';render()">' + x[1] + '</button>').join('') // v26 G(ii): four sub-tabs under "Show full financials" — Personal IS / Personal BS / Company IS / Company BS (v23 C: the Debt sub-tab is removed entirely — the Debt section now sits under the summary, in the Recourse Loans section)
       + '</div>'
-      + (finTab === 'is' ? '<div class="card sc"><h3>Income Statement ' + helpBtn('fin-is') + '</h3><div class="mut"' + helpHide('fin-is') + '>Completed buildings: 10%-15% of effective rental revenue. Raw land and construction sites: 1%-2% of land value. Both rates fluctuate slowly within their bands.</div>' + '<div class="tbl-pg"><button class="g ' + (finPg === 0 ? 'on' : '') + '" onclick="finPg=0;render()">Page 1: Last Month · YTD · ' + (yr - 1) + '</button><button class="g ' + (finPg === 1 ? 'on' : '') + '" onclick="finPg=1;render()">Page 2: ' + (yr - 2) + ' · LTM · Run-Rate</button><span class="mut">Page ' + (finPg + 1) + ' of 2 — first column frozen (sticky)</span></div>'
+      + (finTab === 'is' ? '<div class="card sc"><h3>Income Statement ' + helpBtn('fin-is') + '</h3><div class="mut"' + helpHide('fin-is') + '>Completed buildings: 10%-15% of effective rental revenue. Raw land and construction sites: 1%-2% of land value. Both rates fluctuate slowly within their bands.</div>' + '<div class="tbl-pg"><button class="g ' + (finPg === 0 ? 'on' : '') + '" onclick="finPg=0;render()">Last Month · YTD · ' + (yr - 1) + '</button><button class="g ' + (finPg === 1 ? 'on' : '') + '" onclick="finPg=1;render()">' + (yr - 2) + ' · LTM · Run-Rate</button><span class="mut">Showing: ' + (finPg === 0 ? 'Last Month · YTD · ' + (yr - 1) : (yr - 2) + ' · LTM · Run-Rate') + ' — first column frozen (sticky)</span></div>'
       + '<table><tr><th></th>' + (finPg === 0 ? '<th>Last month</th><th>' + yr + ' YTD</th><th>' + (yr - 1) + '</th>' : '<th>' + (yr - 2) + '</th><th>LTM (last 12 mo)</th><th>Run-rate (annual)</th>') + '</tr>'
       + isRows(noCo ? [z(), z(), z(), z(), z(), rr] : [coLm(ctrl) || z(), coYtd(ctrl), coPy(ctrl) || z(), coPy2(ctrl) || z(), ltmAcc(ctrl), rr], finPg === 0 ? [0, 1, 2] : [3, 4, 5])
       + '</table><div class="mut">Prepayment penalties paid to date: ' + fmt(S.cum.pen || 0) + ' (1.0% prior to maturity; 0% at maturity) · Capital gain/loss reflects sale price less cost basis. LTM = the sum of the last 12 monthly income statements (' + (noCo ? 0 : ((S.isHist || {})[ctrl] || []).length) + ' months available); the most recently paid year-end CEO bonus (0.5% of company net worth) is added, so LTM CEO pay = salary + bonus.</div></div>'
@@ -9983,7 +10224,7 @@ function monthly() {
         ? 'Non-GAAP Market Value presentation: completed buildings are valued at projected stabilized NOI ÷ age-adjusted cap rate, and vacant land at current fair market value. This Non-GAAP Net Worth governs Competitor &amp; Player ranking; the $1B win is now PERSONAL net worth (see Revision v24), and Total Assets (Market Value) sets the 70% unsecured borrowing capacity.'
         : 'Historical-cost presentation. Land and completed properties are carried at capitalized cost; construction in progress is carried at accumulated project cost. Depreciation, amortization and income tax are intentionally not modeled yet. Switch to Non-GAAP (Market Value) above to view the market-value balance sheet used for ranking and debt capacity. No cash-balancing plug is used.')
       + '</div></div>'
-      : finTab === 'pis' ? pIsHtml() : finTab === 'pbs' ? pBsHtml() : '<div class="card sc"><h3>Income Statement ' + helpBtn('fin-is') + '</h3><div class="mut"' + helpHide('fin-is') + '>Completed buildings: 10%-15% of effective rental revenue. Raw land and construction sites: 1%-2% of land value. Both rates fluctuate slowly within their bands.</div>' + '<div class="tbl-pg"><button class="g ' + (finPg === 0 ? 'on' : '') + '" onclick="finPg=0;render()">Page 1: Last Month · YTD · ' + (yr - 1) + '</button><button class="g ' + (finPg === 1 ? 'on' : '') + '" onclick="finPg=1;render()">Page 2: ' + (yr - 2) + ' · LTM · Run-Rate</button><span class="mut">Page ' + (finPg + 1) + ' of 2 — first column frozen (sticky)</span></div>'
+      : finTab === 'pis' ? pIsHtml() : finTab === 'pbs' ? pBsHtml() : '<div class="card sc"><h3>Income Statement ' + helpBtn('fin-is') + '</h3><div class="mut"' + helpHide('fin-is') + '>Completed buildings: 10%-15% of effective rental revenue. Raw land and construction sites: 1%-2% of land value. Both rates fluctuate slowly within their bands.</div>' + '<div class="tbl-pg"><button class="g ' + (finPg === 0 ? 'on' : '') + '" onclick="finPg=0;render()">Last Month · YTD · ' + (yr - 1) + '</button><button class="g ' + (finPg === 1 ? 'on' : '') + '" onclick="finPg=1;render()">' + (yr - 2) + ' · LTM · Run-Rate</button><span class="mut">Showing: ' + (finPg === 0 ? 'Last Month · YTD · ' + (yr - 1) : (yr - 2) + ' · LTM · Run-Rate') + ' — first column frozen (sticky)</span></div>'
       + '<table><tr><th></th>' + (finPg === 0 ? '<th>Last month</th><th>' + yr + ' YTD</th><th>' + (yr - 1) + '</th>' : '<th>' + (yr - 2) + '</th><th>LTM (last 12 mo)</th><th>Run-rate (annual)</th>') + '</tr>' + isRows(noCo ? [z(), z(), z(), z(), z(), rr] : [coLm(ctrl) || z(), coYtd(ctrl), coPy(ctrl) || z(), coPy2(ctrl) || z(), ltmAcc(ctrl), rr], finPg === 0 ? [0, 1, 2] : [3, 4, 5]) + '</table><div class="mut">Prepayment penalties paid to date: ' + fmt(S.cum.pen || 0) + ' (1.0% prior to maturity; 0% at maturity) · Capital gain/loss reflects sale price less cost basis. LTM = the sum of the last 12 monthly income statements (' + (noCo ? 0 : ((S.isHist || {})[ctrl] || []).length) + ' months available); the most recently paid year-end CEO bonus (0.5% of company net worth) is added, so LTM CEO pay = salary + bonus.</div></div>'); // v23 C: the old 'debt' arm is gone with the sub-tab — a stale finTab can only ever reach the IS arm here
   }
 
@@ -10121,8 +10362,8 @@ function monthly() {
     const vis = d.rows.filter(pfRowMatches);
     vis.forEach((r, i) => { PFK[i] = r.k; });
     listEl.innerHTML = vis.length ? vis.map((r, i) => {
-      const actions = (pfV === S.ctrl && r.kind !== 'land') // v27 B: Actions only on the CONTROLLED company's rows (was pfV === 'p')
-        ? '<button class="g" onclick="pfActMenu(event, ' + i + ')">Actions \u25bc</button>' : '';
+      const actions = '<button class="g" onclick="event.stopPropagation();pfShowDetail(\'' + r.k + '\')">Detailed Info</button>' + ((pfV === S.ctrl && r.kind !== 'land') // v27 B: Actions only on the CONTROLLED company's rows (was pfV === 'p')
+        ? '<button class="g" onclick="pfActMenu(event, ' + i + ')">Actions \u25bc</button>' : ''); // v31 item 12: Detailed Info sits next to Actions on every row and opens/scrolls to the detail card at the bottom of the tab
       return '<div class="pf-row' + (pfSel === r.k ? ' on' : '') + '" data-k="' + r.k + '" onclick="pfSelect(\'' + r.k + '\')">'
         + '<div class="pf-row-main"><div>' + r.line + '</div><div class="mut">' + r.sub + (r.mort ? ' \u00b7 Mortgage ' + r.mort : '') + '</div></div>'
         + actions + '</div>';
@@ -10134,6 +10375,12 @@ function monthly() {
     sel = [+parts[0], +parts[1]]; sideDismissed = false; // the map inspector is kept in sync, so View in The City opens it
     pfRenderList();
     pfRenderDetail();
+  }
+  function pfShowDetail(k) { // v31 item 12: open the property detail card at the bottom of the Real Estate tab and scroll to it
+    if (pfSel !== k) pfSelect(k);
+    else pfRenderDetail();
+    const el = $('pfDetail');
+    if (el && el.scrollIntoView) el.scrollIntoView();
   }
   function pfActMenuKey(e, k) { // the detail card's Actions menu: the row may be filtered out of PFK, so ensure the key is in it first
     let i = PFK.indexOf(k);
@@ -10323,7 +10570,7 @@ function monthly() {
     }).join('');
     return '<div class="card sc"><h3>Analyst Coverage ' + helpBtn('mkt-analyst') + '</h3>'
       + '<div class="mut"' + helpHide('mkt-analyst') + '>Forward estimate for next quarter\u2019s earnings — essentially the actual last-3-months figures with a small randomized error (±4%). Price target = current P/E × forward annual EPS (estimated quarterly EPS × 4). Updated at each quarterly earnings release.</div>'
-      + '<div class="tbl-pg"><button class="g ' + (analystPg === 0 ? 'on' : '') + '" onclick="analystPg=0;render()">Page 1: Forward Estimate</button><button class="g ' + (analystPg === 1 ? 'on' : '') + '" onclick="analystPg=1;render()">Page 2: Price Target</button><span class="mut">Page ' + (analystPg + 1) + ' of 2 — first column frozen (sticky)</span></div>'
+      + '<div class="tbl-pg"><button class="g ' + (analystPg === 0 ? 'on' : '') + '" onclick="analystPg=0;render()">Forward Estimate</button><button class="g ' + (analystPg === 1 ? 'on' : '') + '" onclick="analystPg=1;render()">Price Target</button><span class="mut">Showing: ' + (analystPg === 0 ? 'Forward Estimate' : 'Price Target') + ' — first column frozen (sticky)</span></div>'
       + (analystPg === 0 ? '<table style="margin-top:6px"><tr><th>Company</th><th>Forward est. quarterly earnings $</th><th>Forward est. $/share</th></tr>' + p1 + '</table>' : '<table style="margin-top:6px"><tr><th>Company</th><th>Stock price target</th></tr>' + p2 + '</table>') + '</div>';
   }
   // v29 item 15: the HNWI table, moved here from the Stock Market tab — rendered by the Competitor Persons sub-tab (and nowhere else). Paged like the market table (item 14): page 1 Investor / Role / Personal cash, page 2 Investor / Holdings value / Personal net worth / Holdings.
@@ -10335,11 +10582,11 @@ function monthly() {
     }).join('');
     return '<div class="card sc"><h3>High-Net-Worth Investors (HNWIs) — 14 ' + helpBtn('mkt-hnwi') + '</h3>'
       + '<div class="mut"' + helpHide('mkt-hnwi') + '>Nine are the CEOs of the other nine companies; five are professional investors. They trade like you do — they buy when a price is below book value (95% of net worth/share), sell above book plus a premium (115%), and buy aggressively toward a takeover when a price is below 85% of book value and they already hold 30%+ (at most 20,000 shares of one company per month, so takeovers are real but rare). Their CEO pay, bonuses and dividends land in their personal cash. A professional investor who gains 51%+ of a company becomes its CEO — including taking YOUR seat, which ousts you.</div>'
-      + '<div class="tbl-pg"><button class="g ' + (hnwiPg === 0 ? 'on' : '') + '" onclick="hnwiPg=0;render()">Page 1: Role · Cash</button><button class="g ' + (hnwiPg === 1 ? 'on' : '') + '" onclick="hnwiPg=1;render()">Page 2: Holdings · Net Worth</button><span class="mut">Page ' + (hnwiPg + 1) + ' of 2 — first column frozen (sticky)</span></div>'
+      + '<div class="tbl-pg"><button class="g ' + (hnwiPg === 0 ? 'on' : '') + '" onclick="hnwiPg=0;render()">Role · Cash</button><button class="g ' + (hnwiPg === 1 ? 'on' : '') + '" onclick="hnwiPg=1;render()">Holdings · Net Worth</button><span class="mut">Showing: ' + (hnwiPg === 0 ? 'Role · Cash' : 'Holdings · Net Worth') + ' — first column frozen (sticky)</span></div>'
       + (hnwiPg === 0 ? '<table><tr><th>Investor</th><th>Role</th><th>Personal cash</th></tr>' + p1 + '</table>' : '<table><tr><th>Investor</th><th>Holdings (market value)</th><th>Personal net worth</th><th>Holdings</th></tr>' + p2 + '</table>')
       + '</div>';
   }
-  function mktRow(id, pg) { // v29 item 14: paged — page 1 (price/book/EPS/P/E), page 2 (shares/mktcap/holding) and page 3 (CEO/dividend/become-CEO); the Company column is frozen (repeated, and now genuinely sticky — game.css) on every page. v29 FIX: page 2 used to carry all of shares/mktcap/holding/CEO/dividend/become-CEO (7 columns, 818px at 390px); splitting it in two is what brings the market table inside the card.
+  function mktRow(id, pg) { // v29 item 14: paged — set 1 (price/book/EPS/P/E), set 2 (shares/mktcap/holding) and set 3 (CEO/dividend/become-CEO); the Company column is frozen (repeated, and now genuinely sticky — game.css) on every set. v29 FIX: set 2 used to carry all of shares/mktcap/holding/CEO/dividend/become-CEO (7 columns, 818px at 390px); splitting it in two is what brings the market table inside the card. v31 item 1: set 1 rows carry a 📈 button opening the 30-year price chart.
     const st = stkOf(id), nwps = coNWps(id), eps = epsOf(id);
     const price = st.price || 0, pb = nwps > 0 ? price / nwps : 0;
     const pe = eps != null && eps > 0 ? price / eps : null;
@@ -10359,7 +10606,7 @@ function monthly() {
       ceo,
       pc(pol, 0) + ' (' + fmtPx(st.lastDiv || 0) + '/sh last qtr)',
       ceoCell);
-    return tr(tickerOf(id) + ' — ' + coNameOf(id) + (openTenderFor(id) ? ' \uD83D\uDD25 Tender ' + fmtPx(openTenderFor(id).price) + ' · ' + Math.round(100 * tenderCommittedTotal(openTenderFor(id)) / Math.max(1, openTenderFor(id).targetShares)) + '% · ' + openTenderFor(id).daysLeft + 'd left' : ''),
+    return tr(tickerOf(id) + ' — ' + coNameOf(id) + ' <button class="g" onclick="showPriceChart(\'' + id + '\')" aria-label="30-year price chart" title="Share price, last 30 years">\uD83D\uDCC8</button>' + (openTenderFor(id) ? ' \uD83D\uDD25 Tender ' + fmtPx(openTenderFor(id).price) + ' · ' + Math.round(100 * tenderCommittedTotal(openTenderFor(id)) / Math.max(1, openTenderFor(id).targetShares)) + '% · ' + openTenderFor(id).daysLeft + 'd left' : ''),
       '<b>' + fmtPx(price) + '</b>',
       fmtPx(nwps),
       pb > 0 ? pb.toFixed(2) + 'x' : '—',
@@ -10402,7 +10649,7 @@ function monthly() {
       const remaining = canSqueeze ? sharesOut(o.target) - (coHoldOf(o.bidder)[o.target] || 0) : 0;
       return '<div style="margin-bottom:8px"><b>' + tickerOf(o.target) + ' — ' + coNameOf(o.target) + '</b> — ' + tenderBidderName(o.bidder) + ' offers <b>' + fmtPx(o.price) + '/share</b> (' + pc(o.price / o.basePrice - 1, 1) + ' over the undisturbed ' + fmtPx(o.basePrice) + '), seeking ' + o.targetShares.toLocaleString() + ' shares (' + (o.targetPct === 'to51' ? 'to 51% control' : o.targetPct + '% of shares out') + ').'
         + '<div class="mut">Tendered so far: <b>' + tenderCommittedTotal(o).toLocaleString() + ' / ' + o.targetShares.toLocaleString() + ' (' + pct + '%)</b> · ' + o.daysLeft + ' of ' + o.totalDays + ' days left · status: ' + o.status + (o.ai ? ' · AI offer' : '') + '.</div>'
-        + (o.status === 'open' && mine ? '<div class="row" style="margin-top:4px">Raise to $/share: <input type="number" value="' + tenderRaiseIn + '" step="0.5" min="0" oninput="tenderRaiseIn=+this.value"><button class="g" onclick="raiseTender(\'' + o.id + '\', tenderRaiseIn)">Raise price</button><button class="warn" onclick="withdrawTender(\'' + o.id + '\')">Withdraw offer</button></div>' : '')
+        + (o.status === 'open' && mine ? '<div class="row" style="margin-top:4px">Raise to $/share: <button class="mini" onclick="tenderRaiseIn=Math.max(0,Math.round((tenderRaiseIn-0.5)*100)/100);render()" aria-label="Decrease raise price by $0.50">−</button><input type="number" value="' + tenderRaiseIn + '" step="0.5" min="0" oninput="tenderRaiseIn=+this.value"><button class="mini" onclick="tenderRaiseIn=Math.round((tenderRaiseIn+0.5)*100)/100;render()" aria-label="Increase raise price by $0.50">+</button><button class="g" onclick="raiseTender(\'' + o.id + '\', tenderRaiseIn)">Raise price</button><button class="warn" onclick="withdrawTender(\'' + o.id + '\')">Withdraw offer</button></div>' : '') // v31 J14: ±$0.50 mini buttons
         + (o.status === 'open' && myTenderable > 0 ? '<div class="row" style="margin-top:4px"><button class="g" onclick="tenderMyShares(\'' + o.id + '\')">Tender your ' + myTenderable.toLocaleString() + ' shares at ' + fmtPx(o.price) + '/share</button><span class="mut">Committed, not sold — paid at the close if the offer reaches its target; returned if it fails.</span></div>' : '')
         + (canSqueeze ? '<div class="row" style="margin-top:4px"><button class="g" onclick="squeezeOut(\'' + o.id + '\')">Squeeze out the remaining ' + remaining.toLocaleString() + ' shares at ' + fmtPx(o.price) + '/share (' + fmt(remaining * o.price) + ')</button><span class="mut"' + helpHide('mkt-tender') + '>Company action, gated behind 51% — buys ALL remaining minority shares at the tender price, then the target delists and its assets transfer to ' + coNameOf(o.bidder) + '.</span></div>' : '')
         + '</div>';
@@ -10415,7 +10662,7 @@ function monthly() {
       + '<div class="row" style="margin-top:6px">Target company: <select onchange="tenderTarget=this.value;tenderPriceIn=0;this.blur();render()">'
       + targets.map(id => '<option value="' + id + '"' + (id === tenderTarget ? ' selected' : '') + '>' + tickerOf(id) + ' — ' + coNameOf(id) + ' (' + fmtPx(stkPrice(id)) + '/sh, book ' + fmtPx(coNWps(id)) + '/sh)</option>').join('')
       + '</select></div>'
-      + '<div class="row" style="margin-top:6px">Offer price ($/share): <input type="number" value="' + showPrice.toFixed(2) + '" step="0.5" min="0" oninput="tenderPriceIn=+this.value"><span class="mut">Current price ' + fmtPx(stkPrice(tenderTarget)) + '/sh — minimum is the current price (0% premium floor). Default 115% (' + fmtPx(defPrice) + ').</span></div>'
+      + '<div class="row" style="margin-top:6px">Offer price ($/share): <button class="mini" onclick="tenderPriceIn=Math.max(0,Math.round(((tenderPriceIn>0?tenderPriceIn:' + showPrice.toFixed(2) + ')-0.5)*100)/100);render()" aria-label="Decrease offer price by $0.50">−</button><input type="number" value="' + showPrice.toFixed(2) + '" step="0.5" min="0" oninput="tenderPriceIn=+this.value"><button class="mini" onclick="tenderPriceIn=Math.round(((tenderPriceIn>0?tenderPriceIn:' + showPrice.toFixed(2) + ')+0.5)*100)/100;render()" aria-label="Increase offer price by $0.50">+</button><span class="mut">Current price ' + fmtPx(stkPrice(tenderTarget)) + '/sh — minimum is the current price (0% premium floor). Default 115% (' + fmtPx(defPrice) + ').</span></div>' // v31 J14: ±$0.50 mini buttons (a 0 input means the 115% default, so the steppers start from the shown price)
       + '<div class="row" style="margin-top:6px">Target: <select onchange="tenderPctSel=this.value;this.blur();render()">'
       + '<option value="to51"' + (tenderPctSel === 'to51' ? ' selected' : '') + '>Enough to reach 51% control</option>'
       + '<option value="25"' + (tenderPctSel === '25' ? ' selected' : '') + '>25% of shares out</option>'
@@ -10436,6 +10683,76 @@ function monthly() {
       '<p>You will keep your shares in ' + coNameOf(S.ctrl) + ' but lose the CEO seat and salary and become an unemployed Professional Stock Investor — you can still trade shares and receive dividends, but you cannot buy or build real estate until you regain a CEO seat or start a new company. The seat passes to an AI manager appointed by the board. A 1-year cooldown applies before you can take another CEO seat.</p>',
       [['Resign', () => resignCeo(), 'warn'], ['Stay CEO', null, 'g']]);
   }
+  // v31 item 1: the 30-year share-price chart. S.stkHist[id] holds monthly
+  // samples (pushed at each month-end, capped at 360 = 30 years); the chart
+  // is an inline SVG line in a full-window modal (the chart-full class
+  // widens #modal — game.css — so the chart fills the window).
+  function priceChartSvg(id, hist) {
+    const W = 1000, H = 340, PAD = 44;
+    const prices = hist.map(h => h.price);
+    const lo = Math.min.apply(null, prices), hi = Math.max.apply(null, prices);
+    const span = (hi - lo) || 1;
+    const x = i => PAD + (W - 2 * PAD) * (hist.length === 1 ? 0 : i / (hist.length - 1));
+    const y = p => H - PAD - (H - 2 * PAD) * ((p - lo) / span);
+    const pts = hist.map((h, i) => x(i).toFixed(1) + ',' + y(h.price).toFixed(1)).join(' ');
+    let grid = '';
+    for (let yr = 0; yr <= 30; yr += 5) { // a gridline every 5 years from the first sample
+      const idx = Math.min(hist.length - 1, yr * 12);
+      const gx = x(idx);
+      grid += '<line x1="' + gx + '" y1="' + (H - PAD) + '" x2="' + gx + '" y2="' + PAD + '" stroke="#334155" stroke-width="1"/><text x="' + gx + '" y="' + (H - 12) + '" fill="#94a3b8" font-size="13" text-anchor="middle">' + monthLabel(hist[idx].m) + '</text>';
+    }
+    grid += '<text x="' + PAD + '" y="22" fill="#94a3b8" font-size="13">High ' + fmtPx(hi) + '</text><text x="' + PAD + '" y="' + (H - PAD + 18) + '" fill="#94a3b8" font-size="13">Low ' + fmtPx(lo) + '</text>';
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;background:#0f172a;border-radius:8px" role="img" aria-label="Share price chart, last 30 years">' + grid + '<polyline points="' + pts + '" fill="none" stroke="#38bdf8" stroke-width="2"/></svg>';
+  }
+  function showPriceChart(id) {
+    const hist = (S.stkHist[id] || []).slice(-360);
+    const title = tickerOf(id) + ' — ' + coNameOf(id) + ': Share Price, Last 30 Years';
+    if (hist.length < 2) {
+      modal(title, '<p>Not enough price history yet — monthly samples accumulate from the first month-end (up to 360 months / 30 years); this company has ' + hist.length + ' sample' + (hist.length === 1 ? '' : 's') + ' so far.</p>', [['Close', null, 'g']]);
+      $('modal').classList.add('chart-full');
+      return;
+    }
+    const first = hist[0], last = hist[hist.length - 1];
+    const years = (hist.length / 12).toFixed(1);
+    modal(title, priceChartSvg(id, hist) + '<p class="mut" style="margin-top:6px">' + hist.length + ' monthly samples (' + years + ' years) · first ' + fmtPx(first.price) + ' (' + monthLabel(first.m) + ') · latest ' + fmtPx(last.price) + ' (' + monthLabel(last.m) + ') · low ' + fmtPx(Math.min.apply(null, hist.map(h => h.price))) + ' · high ' + fmtPx(Math.max.apply(null, hist.map(h => h.price))) + '.</p>', [['Close', null, 'g']]);
+    $('modal').classList.add('chart-full');
+  }
+  // v31 J1 (items 5/24): the trade slider is the single share-size control.
+  // tradeSharesFromPct() converts the slider % into a share count, clamped
+  // to what the seller actually holds (buy) or the seller actually owns
+  // (sell), and to the 5% cap except for cap-exempt BUYS (CEO seller or
+  // related-party buy from yourself — J1). Sells are never exempt.
+  function tradeSharesFromPct() {
+    const out = sharesOut(buyTarget) || 0;
+    const exempt = tradeAction === 'buy' && tradeCapExempt(buyTarget, buySeller, buyEntity);
+    const maxPct = exempt ? 100 : 5;
+    const pct = Math.min(tradePct, maxPct);
+    let sh = Math.floor(pct / 100 * out);
+    if (tradeAction === 'sell') {
+      const held = buyEntity === 'me' ? pHoldShares(buyTarget) : (coHoldOf(buyEntity)[buyTarget] || 0);
+      sh = Math.min(sh, held);
+    } else {
+      const bp2 = buyPriceFor(buyTarget, buySeller);
+      if (bp2) sh = Math.min(sh, bp2.sellerShares);
+    }
+    return Math.max(0, sh);
+  }
+  function tradePctLblText(sh) {
+    const unit = tradeAction === 'sell' ? (stkOf(buyTarget).price || 0) : ((buyPriceFor(buyTarget, buySeller) || {}).unit || 0);
+    return sh.toLocaleString() + ' shares ≈ ' + fmt(sh * unit) + ' (' + (100 * sh / Math.max(1, sharesOut(buyTarget))).toFixed(2) + '% of ' + sharesOut(buyTarget).toLocaleString() + ' out)';
+  }
+  function tradePctApply() { // live label while the slider is dragged — render() is skipped while it has focus (v26 H), so the label updates directly
+    buySharesIn = tradeSharesFromPct();
+    const lbl = $('tradePctLbl');
+    if (lbl) lbl.textContent = tradePctLblText(buySharesIn);
+  }
+  function eqMaxShares() { // v31 J14: the most GP-issue shares the cap + pool allow right now
+    if (!S.ctrl) return 0;
+    const st = stkOf(S.ctrl);
+    if (!st || !(st.price > 0)) return 0;
+    return Math.floor(Math.min(eqCapLeft(S.ctrl), S.gpPool == null ? A.gpPoolInit : S.gpPool) / st.price);
+  }
+  function eqMaxDollars() { return S.ctrl ? Math.max(0, eqCapLeft(S.ctrl)) : 0; } // v31 J14: the Annual Issuance Cap remaining (gross) — the GP-issue $ slider runs 0–100% of this
   function mkt() {
     if (buyEntity !== 'me' && buyEntity !== S.ctrl) buyEntity = 'me'; // v27: a stale purchase entity (e.g. the old company after a resignation) must never direct a buy — the entity is always 'me' or the company the Player currently controls
     // v26 G: the personal finance cards (personal finance stats, Personal Balance
@@ -10451,13 +10768,14 @@ function monthly() {
     const buyOpts = buySellerOptions(buyTarget, buyEntity);
     if (!buyOpts.some(o => o.value === buySeller)) buySeller = buyOpts.length ? buyOpts[0].value : 'gp'; // the seller list changes with target/buyer — fall back to the first available seller (the GP when it owns shares)
     const bp = buyPriceFor(buyTarget, buySeller) || { unit: selSt.price || 0, premium: 0, mustAll: 0, sellerShares: 0, label: 'General Public' };
+    buySharesIn = tradeSharesFromPct(); // v31 J1: the slider (tradePct) is the source of truth for the share count — synced here so the $ amount, warnings and execution all use the same number
     const buyTotal = buySharesIn * bp.unit;
     const isSell = tradeAction === 'sell';
     const capShares = tradeCapOf(buyTarget);
     const sellHeld = buyEntity === 'me' ? pHoldShares(buyTarget) : (coHoldOf(buyEntity)[buyTarget] || 0);
     const sellProceeds = buySharesIn * (selSt.price || 0); // v29: the unified card's single Shares input (buySharesIn) serves both actions
     const buyCard = '<div class="card"><h3>Trade Shares ' + helpBtn('mkt-trade') + '</h3>' // v29 item 10: ONE unified card — the old "Sell shares — to the General Public float" bottom half is deleted; Action (Buy/Sell) is a dropdown and the same boxes serve both directions
-      + '<div class="mut"' + helpHide('mkt-trade') + '>Buy and sell in one place. Per-transaction cap: <b>5% of shares outstanding = ' + capShares.toLocaleString() + ' shares</b> of ' + tickerOf(buyTarget) + ' per trade (every trade — GP float or named holder — except trades with a CEO, the related-party buy from yourself, and buybacks). Accumulating a whole company takes multiple transactions, each driving Company Investor Sentiment up and the price with it.</div>'
+      + '<div class="mut"' + helpHide('mkt-trade') + '>Buy and sell in one place. Per-transaction cap: <b>5% of shares outstanding = ' + capShares.toLocaleString() + ' shares</b> of ' + tickerOf(buyTarget) + ' per trade (every trade — GP float or named holder — INCLUDING buybacks since v31, except trades with a CEO and the related-party buy from yourself). Accumulating a whole company takes multiple transactions, each driving Company Investor Sentiment up and the price with it.</div>'
       + '<div class="row" style="margin-top:6px">Action: <select onchange="tradeAction=this.value;this.blur();render()">'
       + '<option value="buy"' + (tradeAction === 'buy' ? ' selected' : '') + '>Buy</option>'
       + '<option value="sell"' + (tradeAction === 'sell' ? ' selected' : '') + '>Sell</option>'
@@ -10474,15 +10792,17 @@ function monthly() {
         : '<div class="row" style="margin-top:6px">Counterparty: <select onchange="buySeller=this.value;this.blur();render()">'
           + buyOpts.map(o => '<option value="' + o.value + '"' + (o.value === buySeller ? ' selected' : '') + '>' + o.label + '</option>').join('')
           + '</select></div>')
-      + '<div class="row" style="margin-top:6px">Shares: <input type="number" value="' + buySharesIn + '" step="100" oninput="buySharesIn=+this.value"><button class="g" onclick="tradeExecute(buySharesIn)">' + (isSell ? 'Sell shares' : 'Buy shares') + '</button></div>'
-      + '<div class="row" style="margin-top:6px">$ amount: <input type="number" value="' + buyAmtIn + '" step="1000" oninput="buyAmtIn=+this.value"><button class="g" onclick="tradeExecuteFor(buyAmtIn)">' + (isSell ? 'Sell for $' : 'Buy with $') + '</button></div>'
+      + (bp.mustAll > 0 && !isSell // v31 J1: a CEO block cannot be bought in part — the slider cannot hit an exact must-all count, so a must-all buy is a single button instead of a slider (J1; the v29 must-take-all rule is unchanged)
+        ? '<div class="row" style="margin-top:6px"><b>CEO block:</b><span>' + bp.label + ' holds ' + bp.mustAll.toLocaleString() + ' shares and sells only ALL of them (' + fmt(bp.mustAll * bp.unit) + ' at ' + fmtPx(bp.unit) + '/share) — partial buys are refused.</span><button class="g" onclick="tradeExecute(' + bp.mustAll + ')">Buy all ' + bp.mustAll.toLocaleString() + ' shares</button></div>'
+        : '<div class="row" style="margin-top:6px">' + (isSell ? 'Sell' : 'Buy') + ' — % of shares out: <input type="range" min="0" max="' + ((!isSell && tradeCapExempt(buyTarget, buySeller, buyEntity)) ? 100 : 5) + '" step="0.01" value="' + Math.min(tradePct, (!isSell && tradeCapExempt(buyTarget, buySeller, buyEntity)) ? 100 : 5) + '" oninput="tradePct=+this.value;tradePctApply()" aria-label="Percent of shares outstanding"><span id="tradePctLbl">' + tradePctLblText(buySharesIn) + '</span><button class="g" onclick="tradeExecute(buySharesIn)">' + (isSell ? 'Sell shares' : 'Buy shares') + '</button></div>') // v31 J1 (items 5/24): ONE slider, 0–5% of shares out in 0.01% steps, live share count + $ amount. Cap-exempt buys (CEO seller, related-party buy from yourself) run 0–100% instead of 0–5% so the slider never silently blocks a trade the rules allow; tender offers are a separate card and never touch the slider.
+      + '<div class="row" style="margin-top:6px">$ amount: <button class="mini" onclick="buyAmtIn=Math.max(0,buyAmtIn-10000);render()" aria-label="Decrease $ amount by $10,000">−</button><input type="number" value="' + buyAmtIn + '" step="1000" oninput="buyAmtIn=+this.value"><button class="mini" onclick="buyAmtIn=buyAmtIn+10000;render()" aria-label="Increase $ amount by $10,000">+</button><button class="g" onclick="tradeExecuteFor(buyAmtIn)">' + (isSell ? 'Sell for $' : 'Buy with $') + '</button></div>' // v31 J14: the unbounded $ amount keeps a typed input with ±$10,000 mini buttons
       + (isSell
         ? '<div class="mut" style="margin-top:6px">Selling ' + buySharesIn.toLocaleString() + ' shares of ' + tickerOf(buyTarget) + ' to the General Public brings about ' + fmt(sellProceeds) + ' at ' + fmtPx(selSt.price || 0) + '/share (Share Price). ' + (buyEntity === 'me' ? 'You hold' : coNameOf(buyEntity) + ' holds') + ' <b>' + sellHeld.toLocaleString() + '</b> shares of ' + tickerOf(buyTarget) + '. Share price = net worth/share \u00d7 P/E adjustment \u00d7 (1 + macro investor sentiment) \u00d7 (1 + company investor sentiment) \u00d7 (1 + daily noise), updated daily. Macro sentiment today: <b>' + pc(S.stkMacro || 0, 1) + '</b> (' + (S.scen ? 'scenario: ' + SCEN_DEFS[S.scen.id].name : 'economy: ' + ecoLabel()) + '). Big trades move company sentiment temporarily (it decays ~5%/day).</div>'
           + (buySharesIn > capShares ? '<p class="bad" style="font-weight:700">\u26a0 Above the 5% per-transaction cap (' + capShares.toLocaleString() + ' shares) — a sale this large will be refused; split it into smaller sales.</p>' : '')
         : '<div class="mut" style="margin-top:6px">Buying ' + buySharesIn.toLocaleString() + ' shares of ' + tickerOf(buyTarget) + ' from ' + bp.label + ' costs about ' + fmt(buyTotal) + ' at ' + fmtPx(bp.unit) + '/share' + (bp.premium > 0 ? ' — Share Price ' + fmtPx(selSt.price || 0) + ' + ' + Math.round(bp.premium * 100) + '% premium' : ' (Share Price)') + '. You hold <b>' + selHeld.toLocaleString() + '</b> shares of ' + tickerOf(buyTarget) + '; the General Public holds <b>' + ((S.gpHold || {})[buyTarget] || 0).toLocaleString() + '</b>. Company sentiment for ' + tickerOf(buyTarget) + ': ' + pc(selSt.sent || 0, 1) + '. P/E adjustment today: ' + pc(peAdjOf(buyTarget) - 1, 1) + ' (fair P/E 15x).</div>'
           + (bp.mustAll ? '<p class="bad" style="font-weight:700">\u26a0 ' + bp.label + ' is the current CEO of ' + coNameOf(buyTarget) + ' and is not distressed — they will only sell ALL ' + bp.mustAll.toLocaleString() + ' of their shares in a single transaction (20% premium), or nothing at all.</p>' : '')
           + (buySharesIn > capShares && !tradeCapExempt(buyTarget, buySeller, buyEntity) ? '<p class="bad" style="font-weight:700">\u26a0 Above the 5% per-transaction cap (' + capShares.toLocaleString() + ' shares) — a trade this large will be refused; split it into smaller trades.</p>' : '')
-          + (buySharesIn > capShares && tradeCapExempt(buyTarget, buySeller, buyEntity) ? '<p class="mut" style="font-weight:700">\u2139 Above the 5% per-transaction cap (' + capShares.toLocaleString() + ' shares), but this trade is exempt — ' + (buyEntity === buyTarget ? 'a buyback (shares are retired)' : buySeller === 'me' ? 'the related-party buy from yourself' : 'the counterparty is the current CEO') + ' — so it goes through in full.</p>' : '')
+          + (buySharesIn > capShares && tradeCapExempt(buyTarget, buySeller, buyEntity) ? '<p class="mut" style="font-weight:700">\u2139 Above the 5% per-transaction cap (' + capShares.toLocaleString() + ' shares), but this trade is exempt — ' + (buyEntity === buyTarget ? 'a buyback from the CEO (shares are retired)' : buySeller === 'me' ? 'the related-party buy from yourself' : 'the counterparty is the current CEO') + ' — so it goes through in full.</p>' : '')
           + '<div class="mut" style="margin-top:6px"' + helpHide('mkt-trade') + '><b>Premium rules:</b> the General Public sells at the Share Price while it owns shares; if it owns 0% you can only buy from other Companies or HNWIs. A Player-controlled Company sells at the Share Price. Any other HNWI or Company sells at the Share Price if distressed (HNWI: personal cash \u2264 $0; company: DSCR &lt; 1.15 or leverage &gt; 72%), otherwise at a 10% premium for any amount — except a non-distressed HNWI who is the current CEO of the target, who charges a 20% premium and only sells 100% of their shares in one transaction. Related-party buys (your controlled company buying from you personally) are at Share Price with no premium and no sentiment change.</div>')
       + '</div>';
     const shRows = shareholdersOf(shSel).map(r => tr(r.label + (r.kind === 'hnwi' && S.ceo[shSel] === r.id ? ' — current CEO' : r.kind === 'co' && r.id === S.ctrl ? ' — your company' : ''), r.shares.toLocaleString(), pc(r.pct, 2))).join('');
@@ -10494,7 +10814,7 @@ function monthly() {
       + '<div class="mut" style="margin-top:6px">The register sums to ' + sharesOut(shSel).toLocaleString() + ' shares outstanding. The General Public float is what is left after the Player, the HNWIs and the other companies — buy from any of them in the three-step flow above (premiums apply by seller).</div></div>';
     const marketCard = '<div class="card sc"><h3>Stock Market — All Companies ' + helpBtn('mkt-price') + '</h3>'
       + '<div class="mut">General Public money pool: <b>' + fmt(S.gpPool == null ? A.gpPoolInit : S.gpPool) + '</b> — the finite pool follow-on equity raises draw from (replenishes monthly with the City economy: faster in a boom, slower or shrinking in a recession). GP-float trading does not draw from it.</div>'
-      + '<div class="tbl-pg"><button class="g ' + (mktPg === 0 ? 'on' : '') + '" onclick="mktPg=0;render()">Page 1: Price · Book · P/E</button><button class="g ' + (mktPg === 1 ? 'on' : '') + '" onclick="mktPg=1;render()">Page 2: Shares · Holdings</button><button class="g ' + (mktPg === 2 ? 'on' : '') + '" onclick="mktPg=2;render()">Page 3: CEO · Dividend</button><span class="mut">Page ' + (mktPg + 1) + ' of 3 — first column frozen (sticky)</span></div>'
+      + '<div class="tbl-pg"><button class="g ' + (mktPg === 0 ? 'on' : '') + '" onclick="mktPg=0;render()">Price · Book · P/E</button><button class="g ' + (mktPg === 1 ? 'on' : '') + '" onclick="mktPg=1;render()">Shares · Holdings</button><button class="g ' + (mktPg === 2 ? 'on' : '') + '" onclick="mktPg=2;render()">CEO · Dividend</button><span class="mut">Showing: ' + ['Price · Book · P/E', 'Shares · Holdings', 'CEO · Dividend'][mktPg] + ' — first column frozen (sticky)</span></div>'
       + (mktPg === 0
         ? '<table><tr><th>Company</th><th>Share price</th><th>NW / share</th><th>P/B</th><th>EPS (TTM)</th><th>P/E</th></tr>' + mktIds().map(id => mktRow(id, 0)).join('') + '</table>'
         : mktPg === 1
@@ -10507,20 +10827,20 @@ function monthly() {
     const specLeft = specLast != null ? Math.max(0, A.specDivCooldown - (S.m - specLast)) : 0;
     const divCard = !S.ctrl ? '<div class="card"><h3>Dividend Policy ' + helpBtn('mkt-div') + '</h3><p class="mut"' + helpHide('mkt-div') + '>You control no company right now \u2014 you are unemployed. Become CEO of a company (51% direct ownership) or start a new company to set its dividend policy.</p></div>' : '<div class="card"><h3>Dividend Policy — ' + helpBtn('mkt-div') + coNameOf(S.ctrl) + ' (The Company You Control)</h3>'
       + '<div class="mut">You are CEO of ' + coNameOf(S.ctrl) + ' (' + tickerOf(S.ctrl) + '). Its dividend is <b>' + pc(S.divPol[S.ctrl] == null ? A.divDefault : S.divPol[S.ctrl], 0) + '</b> of quarterly net income, paid quarterly when income is positive and the company has the cash. Dividends are a distribution of retained earnings, NOT an expense — your pro-rata share arrives as personal cash.</div>'
-      + '<div class="row" style="margin-top:6px">Payout ratio (%): <input type="number" value="' + divPctInput + '" step="5" min="0" max="50" oninput="divPctInput=+this.value"><button class="g" onclick="setDivPol(S.ctrl, divPctInput)">Set dividend payout</button></div>'
+      + '<div class="row" style="margin-top:6px">Payout ratio: <input type="range" min="0" max="50" step="1" value="' + divPctInput + '" oninput="divPctInput=+this.value;document.getElementById(\'divPctLbl\').textContent=divPctInput+\'%\'" aria-label="Dividend payout ratio percent"><span id="divPctLbl">' + divPctInput + '%</span><button class="g" onclick="setDivPol(S.ctrl, divPctInput)">Set dividend payout</button></div>' // v31 J14: slider 0–50% (was a typed number)
       + '<div class="row" style="margin-top:6px"><b>Stock split:</b> <button class="g" onclick="splitDlg(S.ctrl, 2)">2-for-1 split</button><button class="g" onclick="splitDlg(S.ctrl, 0.5)">1-for-2 reverse split</button><span class="mut"' + helpHide('mkt-div') + '>Market-cap neutral — shares and price scale, holdings and cost bases scale with them. A confirm modal shows the new share counts and prices first.</span></div>'
-      + '<div class="row" style="margin-top:6px"><b>Special dividend:</b> <input type="number" value="' + specDivPctInput + '" step="1" min="0" max="20" oninput="specDivPctInput=+this.value"> % of share price (' + fmtPx(stkPrice(S.ctrl) * specDivPctInput / 100) + '/share, max 20%) <button class="g" onclick="paySpecialDividend(S.ctrl, specDivPctInput)">Pay special dividend</button></div>'
+      + '<div class="row" style="margin-top:6px"><b>Special dividend:</b> <input type="range" min="0" max="20" step="1" value="' + specDivPctInput + '" oninput="specDivPctInput=+this.value;document.getElementById(\'specDivPctLbl\').textContent=specDivPctInput+\'%\';document.getElementById(\'specDivLbl\').textContent=fmtPx(stkPrice(S.ctrl)*specDivPctInput/100)+\'/share\'" aria-label="Special dividend percent of share price"><span id="specDivPctLbl">' + specDivPctInput + '%</span> of share price (<span id="specDivLbl">' + fmtPx(stkPrice(S.ctrl) * specDivPctInput / 100) + '/share</span>, max 20%) <button class="g" onclick="paySpecialDividend(S.ctrl, specDivPctInput)">Pay special dividend</button></div>' // v31 J14: slider 0–20% with live $/share (was a typed number)
       + '<div class="mut" style="margin-top:6px">' + (specLast != null ? (specLeft > 0 ? 'Last special dividend: ' + monthLabel(specLast) + ' — next one in ' + specLeft + ' months (once every 5 years).' : 'Last special dividend: ' + monthLabel(specLast) + ' — a new one is available now.') : 'No special dividend paid yet — one per company every 5 years, at most 20% of the share price, paid pro-rata from company cash.') + '</div>'
       + '<div class="row" style="margin-top:6px"><button class="warn" onclick="resignCeoDlg()">Resign as CEO of ' + coNameOf(S.ctrl) + '</button><span class="mut"' + helpHide('mkt-div') + '>Voluntary — you keep your shares, lose the seat and salary, and become an unemployed Professional Stock Investor. The seat passes to an AI manager. A 1-year cooldown applies before you can take another CEO seat.</span></div></div>';
     const eqInfo = S.ctrl ? (S.eqCap[S.ctrl] || { cap: 0, used: 0 }) : null;
     const eqCard = !S.ctrl ? '' : '<div class="card"><h3>Equity Raise — ' + helpBtn('mkt-equity') + coNameOf(S.ctrl) + ' Issues New Shares</h3>'
-      + '<div class="mut"' + helpHide('mkt-equity') + '>Your controlled company can issue and sell additional shares as a way of fundraising. New shares are issued at the current share price (' + fmtPx(stkPrice(S.ctrl)) + '/share). <b>To the General Public:</b> capped — on January 1st the Annual Issuance Cap is set to 10% of the company\u2019s net worth; gross proceeds from the GP through the year cannot exceed it. <b>To its CEO (you):</b> no cap — you buy new shares with personal cash. Issuing shares dilutes everyone: shares outstanding rise, so net worth/share and EPS fall.</div>'
+      + '<div class="mut"' + helpHide('mkt-equity') + '>Your controlled company can issue and sell additional shares as a way of fundraising. New shares are issued at the current share price (' + fmtPx(stkPrice(S.ctrl)) + '/share). <b>To the General Public:</b> capped — on January 1st the Annual Issuance Cap is set to 10% of the company\u2019s net worth; gross proceeds from the GP through the year cannot exceed it (the cap counts GROSS proceeds). <b>A 3% gross spread applies to GP issues</b> — the company receives 97% of gross proceeds (the spread is a reduction of proceeds, not an expense, and the finite GP money pool is drained by the GROSS amount). <b>To its CEO (you):</b> no cap, 0% spread — the company receives the full amount. Issuing shares dilutes everyone: shares outstanding rise, so net worth/share and EPS fall.</div>' // v31 J3 (item 7)
       + '<div class="mut" style="margin-top:6px">Annual Issuance Cap this year: <b>' + fmt(eqInfo.cap) + '</b> · raised from the GP so far: <b>' + fmt(eqInfo.used) + '</b> · remaining: <b>' + fmt(Math.max(0, eqInfo.cap - eqInfo.used)) + '</b> · shares outstanding: <b>' + sharesOut(S.ctrl).toLocaleString() + '</b>.</div>'
       + '<div class="mut" style="margin-top:6px">General Public money pool: <b>' + fmt(S.gpPool == null ? A.gpPoolInit : S.gpPool) + '</b> — this raise draws from the finite pool and is capped at the remaining pool (a drained pool stops raises until it replenishes with the City economy). CEO purchases do not draw from the pool.</div>'
-      + '<div class="row" style="margin-top:6px">Issue to the General Public — shares: <input type="number" value="' + eqSharesIn + '" step="1000" oninput="eqSharesIn=+this.value"><button class="g" onclick="issueSharesToGP(S.ctrl, eqSharesIn)">Issue to GP</button></div>'
-      + '<div class="row" style="margin-top:6px">Issue to the General Public — $ amount: <input type="number" value="' + eqAmtIn + '" step="10000" oninput="eqAmtIn=+this.value"><button class="g" onclick="issueSharesToGPFor(S.ctrl, eqAmtIn)">Issue to GP for $</button></div>'
-      + '<div class="row" style="margin-top:6px">Issue to you as CEO (no cap) — shares: <input type="number" value="' + eqCeoSharesIn + '" step="1000" oninput="eqCeoSharesIn=+this.value"><button class="g" onclick="issueSharesToCeo(S.ctrl, eqCeoSharesIn)">Buy as CEO</button></div>'
-      + '<div class="row" style="margin-top:6px">Issue to you as CEO (no cap) — $ amount: <input type="number" value="' + eqCeoAmtIn + '" step="10000" oninput="eqCeoAmtIn=+this.value"><button class="g" onclick="issueSharesToCeoFor(S.ctrl, eqCeoAmtIn)">Buy as CEO for $</button></div>'
+      + '<div class="row" style="margin-top:6px">Issue to the General Public — shares: <input type="range" min="0" max="100" step="1" value="' + Math.round(100 * eqSharesIn / Math.max(1, eqMaxShares())) + '" oninput="eqSharesIn=Math.round(eqMaxShares()*this.value/100);document.getElementById(\'eqSharesLbl\').textContent=eqSharesIn.toLocaleString()+\' shares ≈ \'+fmt(eqSharesIn*(stkOf(S.ctrl).price||0))+\' gross\'" aria-label="Issue shares percent of maximum"><span id="eqSharesLbl">' + eqSharesIn.toLocaleString() + ' shares ≈ ' + fmt(eqSharesIn * (stkOf(S.ctrl).price || 0)) + ' gross</span><button class="g" onclick="issueSharesToGP(S.ctrl, eqSharesIn)">Issue to GP</button></div>' // v31 J14: slider 0–100% of the most the cap + pool allow right now (max = min(cap left, GP pool) / share price)
+      + '<div class="row" style="margin-top:6px">Issue to the General Public — $ amount: <input type="range" min="0" max="100" step="1" value="' + Math.round(100 * eqAmtIn / Math.max(1, eqMaxDollars())) + '" oninput="eqAmtIn=Math.round(eqMaxDollars()*this.value/100);document.getElementById(\'eqAmtLbl\').textContent=fmt(eqAmtIn)" aria-label="Issue amount percent of cap remaining"><span id="eqAmtLbl">' + fmt(eqAmtIn) + '</span><button class="g" onclick="issueSharesToGPFor(S.ctrl, eqAmtIn)">Issue to GP for $</button></div>' // v31 J14: slider 0–100% of the Annual Issuance Cap remaining
+      + '<div class="row" style="margin-top:6px">Issue to you as CEO (no cap) — shares: <button class="mini" onclick="eqCeoSharesIn=Math.max(0,eqCeoSharesIn-1000);render()" aria-label="Decrease CEO issue shares by 1,000">−</button><input type="number" value="' + eqCeoSharesIn + '" step="1000" oninput="eqCeoSharesIn=+this.value"><button class="mini" onclick="eqCeoSharesIn=eqCeoSharesIn+1000;render()" aria-label="Increase CEO issue shares by 1,000">+</button><button class="g" onclick="issueSharesToCeo(S.ctrl, eqCeoSharesIn)">Buy as CEO</button></div>' // v31 J14: the unbounded CEO issue keeps a typed input with ±1,000-share mini buttons
+      + '<div class="row" style="margin-top:6px">Issue to you as CEO (no cap) — $ amount: <button class="mini" onclick="eqCeoAmtIn=Math.max(0,eqCeoAmtIn-10000);render()" aria-label="Decrease CEO issue amount by $10,000">−</button><input type="number" value="' + eqCeoAmtIn + '" step="10000" oninput="eqCeoAmtIn=+this.value"><button class="mini" onclick="eqCeoAmtIn=eqCeoAmtIn+10000;render()" aria-label="Increase CEO issue amount by $10,000">+</button><button class="g" onclick="issueSharesToCeoFor(S.ctrl, eqCeoAmtIn)">Buy as CEO for $</button></div>' // v31 J14: the unbounded CEO issue keeps a typed input with ±$10,000 mini buttons
       + '<div class="mut" style="margin-top:6px">Your personal cash: ' + fmt(S.pCash || 0) + '. AI companies issue shares on their own only rarely — when short of cash (below $1,000,000), 5% a month, up to $2,000,000 per issue and never above their cap.</div></div>';
     const maTargets = S.ctrl ? mktIds().filter(t => t !== S.ctrl && (coHoldOf(S.ctrl)[t] || 0) >= 0.51 * sharesOut(t)) : [];
     const maRows = maTargets.map(t => {
@@ -10541,8 +10861,8 @@ function monthly() {
       + '</div>';
     const newCoCard = !S.unemp ? '' : '<div class="card"><h3>Start A New Company ' + helpBtn('mkt-newco') + '</h3>'
       + '<div class="mut"' + helpHide('mkt-newco') + '>You are unemployed, so you can found a new company. Minimum net worth $5,000,000 (economies of scale); you must contribute at least 20% personally (alignment of interest). The practical minimum is $500,000 personal net worth: contribute $1,000,000 for 20% of a $5,000,000 company — the shortfall is borrowed personally at 50% LTV when your cash alone is not enough. Founding price is $5/share, so a $5,000,000 company issues 1,000,000 shares and the rest is raised from the General Public. The new company starts with cash and no properties, and you become its founder CEO.</div>'
-      + '<div class="row" style="margin-top:6px">Company net worth ($): <input type="number" value="' + newCoNW + '" step="1000000" min="5000000" oninput="newCoNW=+this.value"></div>'
-      + '<div class="row" style="margin-top:6px">Your contribution (%): <input type="number" value="' + newCoPct + '" step="5" min="20" max="100" oninput="newCoPct=+this.value"></div>'
+      + '<div class="row" style="margin-top:6px">Company net worth ($): <button class="mini" onclick="newCoNW=Math.max(5000000,newCoNW-1000000);render()" aria-label="Decrease net worth by $1,000,000">−</button><input type="number" value="' + newCoNW + '" step="1000000" min="5000000" oninput="newCoNW=+this.value"><button class="mini" onclick="newCoNW=newCoNW+1000000;render()" aria-label="Increase net worth by $1,000,000">+</button></div>' // v31 J14: ±$1,000,000 mini buttons (floor $5,000,000)
+      + '<div class="row" style="margin-top:6px">Your contribution (%): <input type="range" min="20" max="100" step="5" value="' + newCoPct + '" oninput="newCoPct=+this.value;document.getElementById(\'newCoPctLbl\').textContent=newCoPct+\'%\'" aria-label="Your contribution percent"><span id="newCoPctLbl">' + newCoPct + '%</span></div>' // v31 J14: slider 20–100% in 5% steps (was a typed number)
       + '<div class="row" style="margin-top:6px">Company name: <input type="text" value="' + newCoName + '" placeholder="e.g. New Ventures" oninput="newCoName=this.value" style="width:200px"></div>'
       + '<div class="row" style="margin-top:6px"><button class="g" onclick="startNewCompany(newCoNW, newCoPct, newCoName || undefined)">Found the new company</button></div></div>';
     const tradeCard = buyCard; // v29 item 10: ONE unified Trade card (buy + sell in the same card — the old sell bottom half is deleted)
@@ -10557,6 +10877,20 @@ function monthly() {
     if (!S.ctrl) return '<div class="row" style="margin-bottom:6px"><span class="mut">You are not CEO of any company, so there is no company ticker to edit.</span></div>';
     return '<div class="row" style="margin-bottom:6px;align-items:center;flex-wrap:wrap"><span class="mut">Stock ticker for ' + coNameOf(S.ctrl) + ' (' + tickerOf(S.ctrl) + '):</span><input id="tickerInput" value="' + tickerOf(S.ctrl) + '" maxlength="5" style="width:90px;text-transform:uppercase" oninput="this.value=this.value.toUpperCase()"><button class="g" onclick="setTicker($(\'tickerInput\').value)">Set ticker</button><span class="mut">1–5 letters or digits, unique across all companies.</span></div>';
   }
+  // v31 J5 (item 9): Competitor Balance Sheet, both bases, from bsSnap().
+  // GAAP uses historical cost (book basis / book land); Non-GAAP uses market
+  // values. Retained earnings for competitors is DERIVED (bsSnap) — they
+  // carry no RE ledger — and market equity is contrib + RE + the
+  // market-minus-book adjustment on properties and land.
+  function rankBsTable(v) {
+    const b = bsSnap(v.id);
+    const marketTotAssets = b.marketTotAssets != null ? b.marketTotAssets : b.cash + (b.reserveCash || 0) + b.marketProp + b.ci + b.marketLand + (b.inv || 0);
+    if (rankBsBasis === 'gaap') {
+      return '<table>' + tr('Cash and cash equivalents', fmt(b.cash)) + tr('Restricted replacement reserves', fmt(b.reserveCash || 0)) + tr('Completed properties (book basis; ' + b.bldgCount + ' bldgs)', fmt(b.prop)) + tr('Construction in progress', fmt(b.ci)) + tr('Vacant land (book basis)', fmt(b.land)) + tr('Investments in other companies (at prior-month market value)', fmt(b.inv || 0)) + tr('<b>Total assets (book)</b>', '<b>' + fmt(b.totAssets) + '</b>') + tr('Non-recourse secured debt', fmt(b.secDebt || 0)) + tr('Portfolio-Level Recourse Unsecured Debt', fmt(b.unsecDebt || 0)) + tr('<b>Total debt</b>', '<b>' + fmt(b.totDebt) + '</b>') + tr('Contributed capital', fmt(b.contributedCapital)) + tr('Retained earnings' + (v.id === 'p' ? '' : ' (derived: assets − debt − contributed capital)'), fmt(b.retainedEarnings)) + tr('<b>Equity</b>', '<b>' + fmt(b.eq) + '</b>') + tr('Balance check (assets − debt − equity)', fmt(b.balanceCheck || 0)) + '</table>';
+    }
+    const mtm = marketTotAssets - b.totAssets;
+    return '<table>' + tr('Cash and cash equivalents', fmt(b.cash)) + tr('Restricted replacement reserves', fmt(b.reserveCash || 0)) + tr('Completed properties (market value; ' + b.bldgCount + ' bldgs)', fmt(b.marketProp)) + tr('Construction in progress', fmt(b.ci)) + tr('Vacant land (fair market value)', fmt(b.marketLand)) + tr('Investments in other companies (at prior-month market value)', fmt(b.inv || 0)) + tr('<b>Total assets (market value)</b>', '<b>' + fmt(marketTotAssets) + '</b>') + tr('Non-recourse secured debt', fmt(b.secDebt || 0)) + tr('Portfolio-Level Recourse Unsecured Debt', fmt(b.unsecDebt || 0)) + tr('<b>Total debt</b>', '<b>' + fmt(b.totDebt) + '</b>') + tr('Contributed capital', fmt(b.contributedCapital)) + tr('Retained earnings' + (v.id === 'p' ? '' : ' (derived)'), fmt(b.retainedEarnings)) + tr('Mark-to-market adjustment (market − book)', fmt(mtm)) + tr('<b>Net worth (Non-GAAP market value)</b>', '<b>' + fmt(marketTotAssets - b.totDebt) + '</b>') + '</table>';
+  }
   function rank() {
     const yr = yrN();
     const raw = [{
@@ -10566,14 +10900,14 @@ function monthly() {
     }].concat(S.comp.map(c => ({
       id: c.id, name: c.name + (c.bk ? ' (bankrupt)' : '') + (c.delisted ? ' (delisted)' : ''), cash: c.cash, reserveCash: c.reserveCash || 0, pers: c.pers,
       debt: c.debt + mortC(c), sec: mortC(c),
-      int: c.debt * c.rate + securedInterestOf(c.id),
+      int: c.debt * (c.rate + coBkProtAdj(c.id)) + securedInterestOf(c.id), // v31 J7: +4pp while in Bankruptcy Protection
       lm: c.lm || z(), ytd: c.ytd, py: c.py || z(), py2: c.py2 || z(), l: cbs(c), idKey: c.id
     })));
 
     const E = raw.map(e => {
       const bu = e.l.filter(b => !b.done);
       const pv = bu.reduce((t, b) => t + ps(b).val, 0);
-      const ci = e.l.filter(b => b.done).reduce((t, b) => t + (b.cost || 0), 0);
+      const ci = bookCipVal(e.idKey); // v31 J4: CIP includes renovation spend in progress (was the under-construction cost only)
       const lv = vacantLandValOf(e.idKey);
       const inv = coInvVal(e.idKey); // v25: investments in other companies (at the prior month's price)
       const as = e.cash + (e.reserveCash || 0) + pv + ci + lv + inv;
@@ -10609,17 +10943,17 @@ function monthly() {
     const rel = v ? ((S.earnRel || {})[v.id] || null) : null;
     const lmShown = rel ? rel.lm : null;
     const lmHead = rel ? 'Last month (released ' + rel.label + ')' : 'Last month — pending release';
-    const isPg = '<div class="tbl-pg"><button class="g ' + (rankPg === 0 ? 'on' : '') + '" onclick="rankPg=0;render()">Page 1: Last Month · YTD · ' + (yr - 1) + '</button><button class="g ' + (rankPg === 1 ? 'on' : '') + '" onclick="rankPg=1;render()">Page 2: ' + (yr - 2) + ' · LTM · Run-Rate</button><span class="mut">Page ' + (rankPg + 1) + ' of 2 — first column frozen (sticky)</span></div>';
+    const isPg = '<div class="tbl-pg"><button class="g ' + (rankPg === 0 ? 'on' : '') + '" onclick="rankPg=0;render()">Last Month · YTD · ' + (yr - 1) + '</button><button class="g ' + (rankPg === 1 ? 'on' : '') + '" onclick="rankPg=1;render()">' + (yr - 2) + ' · LTM · Run-Rate</button><span class="mut">Showing: ' + (rankPg === 0 ? 'Last Month · YTD · ' + (yr - 1) : (yr - 2) + ' · LTM · Run-Rate') + ' — first column frozen (sticky)</span></div>';
     const isHeads = rankPg === 0 ? '<th>' + lmHead + '</th><th>' + yr + ' YTD</th><th>' + (yr - 1) + '</th>' : '<th>' + (yr - 2) + '</th><th>LTM (last 12 mo)</th><th>Run-rate (annual)</th>';
     $('t-rank').innerHTML = subTabs
       + '<div class="row sub-tabs" style="margin-bottom:8px">'
       + [['leaderboard', 'Leaderboard'], ['overview', 'Overview'], ['is', 'Income Statement'], ['bs', 'Balance Sheet']].filter(x => x[0] === 'leaderboard' || v).map(x => '<button class="g ' + (rankTab === x[0] ? 'on' : '') + '" onclick="rankTab=\'' + x[0] + '\';render()">' + x[1] + '</button>').join('')
       + '</div>'
       + (rankTab === 'leaderboard'
-        ? `<div class="card sc"><h3>Competitor &amp; Player Ranking ${helpBtn('rank-about')} (Companies By Non-GAAP Market Value Net Worth — The $1B Win Is Now PERSONAL Net Worth)</h3><div class="row" style="margin-bottom:6px"><button class="g" onclick="playerNameModal()">Edit my name &amp; company</button></div>${tickerEditHtml()}<div class="tbl-pg"><button class="g ${lbPg === 0 ? 'on' : ''}" onclick="lbPg=0;render()">Page 1: Net Worth · Buildings · Units</button><button class="g ${lbPg === 1 ? 'on' : ''}" onclick="lbPg=1;render()">Page 2: Net Worth · Cash · Debt</button><span class="mut">Page ${lbPg + 1} of 2 — first column frozen (sticky)</span></div><table><tr><th>Player</th><th>Net worth (Market)</th>${lbPg === 0 ? '<th>Buildings</th><th>Units</th>' : '<th>Cash</th><th>Debt</th>'}</tr>${R.map((e, i) => tr((i + 1) + '. ' + '<button class="g" onclick="viewP=\'' + e.id + '\';rankTab=\'overview\';render()"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + CC[e.id] + ';margin-right:5px"></span>' + e.name + '</button>', ...((lbPg === 0) ? ['<b>' + fmt(e.eq) + '</b>', e.bu.length, e.bu.reduce((t, b) => t + b.u, 0)] : ['<b>' + fmt(e.eq) + '</b>', fmt(e.cash), fmt(e.debt)]))).join('')}</table><div class="mut" style="margin-top:6px"' + helpHide('rank-about') + '>Ranked by Net Worth on the Non-GAAP Market Value Balance Sheet (completed buildings at stabilized NOI ÷ cap rate; vacant land at fair market value). Select a player to view their Overview, Income Statement and Balance Sheet.</div></div>`
+        ? `<div class="card sc"><h3>Competitor &amp; Player Ranking ${helpBtn('rank-about')} (Companies By Non-GAAP Market Value Net Worth — The $1B Win Is Now PERSONAL Net Worth)</h3><div class="row" style="margin-bottom:6px"><button class="g" onclick="playerNameModal()">Edit my name &amp; company</button></div>${tickerEditHtml()}<div class="tbl-pg"><button class="g ${lbPg === 0 ? 'on' : ''}" onclick="lbPg=0;render()">Net Worth · Buildings · Units</button><button class="g ${lbPg === 1 ? 'on' : ''}" onclick="lbPg=1;render()">Net Worth · Cash · Debt</button><span class="mut">Showing: ${lbPg === 0 ? 'Net Worth · Buildings · Units' : 'Net Worth · Cash · Debt'} — first column frozen (sticky)</span></div><table><tr><th>Player</th><th>Net worth (Market)</th>${lbPg === 0 ? '<th>Buildings</th><th>Units</th>' : '<th>Cash</th><th>Debt</th>'}</tr>${R.map((e, i) => tr((i + 1) + '. ' + '<button class="g" onclick="viewP=\'' + e.id + '\';rankTab=\'overview\';render()"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + CC[e.id] + ';margin-right:5px"></span>' + e.name + '</button>', ...((lbPg === 0) ? ['<b>' + fmt(e.eq) + '</b>', e.bu.length, e.bu.reduce((t, b) => t + b.u, 0)] : ['<b>' + fmt(e.eq) + '</b>', fmt(e.cash), fmt(e.debt)]))).join('')}</table><div class="mut" style="margin-top:6px"' + helpHide('rank-about') + '>Ranked by Net Worth on the Non-GAAP Market Value Balance Sheet (completed buildings at stabilized NOI ÷ cap rate; vacant land at fair market value). Select a player to view their Overview, Income Statement and Balance Sheet.</div></div>`
         : rankTab === 'overview' ? viewRow + overviewCard
         : rankTab === 'is' ? viewRow + `<div class="card sc"><h3>${v.name}${v.pers ? ' (' + v.pers + ')' : ''}: Income Statement ${helpBtn('rank-lastmo')}</h3>` + isPg + `<table><tr><th></th>${isHeads}</tr>${isRows([lmShown, v.ytd, v.py, v.py2, ltmAcc(v.id), runRate(v.bu, v.id)], rankPg === 0 ? [0, 1, 2] : [3, 4, 5])}</table><div class="mut" style="margin-top:6px"' + helpHide('rank-lastmo') + '>Last-month figures are public only after the quarterly earnings release (next release at the quarter end); YTD, prior years, LTM and run-rate are always visible. Your own company keeps full visibility on the Finance tab.</div></div>`
-        : viewRow + `<div class="card sc"><h3>${v.name}: Non-GAAP Market Value Balance Sheet</h3><table>${tr('Cash and cash equivalents', fmt(v.cash)) + tr('Restricted replacement reserves', fmt(v.reserveCash || 0)) + tr('Completed properties (market value; ' + v.bu.length + ' bldgs)', fmt(v.pv)) + tr('Construction in progress', fmt(v.ci)) + tr('Vacant land (fair market value)', fmt(v.lv)) + tr('Investments in other companies (at prior-month market value)', fmt(v.inv || 0)) + tr('<b>Total assets (market value)</b>', '<b>' + fmt(v.as) + '</b>') + tr('Non-recourse secured debt', fmt(v.sec || 0)) + tr('Portfolio-Level Recourse Unsecured Debt', fmt(v.debt - (v.sec || 0))) + tr('<b>Total debt</b>', fmt(v.debt)) + tr('<b>Net worth (Non-GAAP market value)</b>', '<b>' + fmt(v.eq) + '</b>')}</table></div>`);
+        : viewRow + `<div class="card sc"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap"><h3>${v.name}: Balance Sheet (${rankBsBasis === 'nongaap' ? 'Non-GAAP Market Value' : 'GAAP Historical Cost'})</h3><div class="row"><button class="g ${rankBsBasis === 'gaap' ? 'on' : ''}" onclick="rankBsBasis='gaap';render()">GAAP (Historical Cost)</button><button class="g ${rankBsBasis === 'nongaap' ? 'on' : ''}" onclick="rankBsBasis='nongaap';render()">Non-GAAP (Market Value)</button></div></div>${rankBsTable(v)}</div>`); // v31 J5 (item 9): the Competitor Balance Sheet now has the same GAAP / Non-GAAP toggle as the Finance tab (was Non-GAAP only)
   }
 
   function avgCost() { return plots.reduce((t, p) => t + buildCost(...p) / Math.max(1, maxAllowedUnits(K(...p))), 0) / Math.max(1, plots.length); }
@@ -10649,7 +10983,7 @@ function monthly() {
     const rows = cells.map(c => tr(c[pgCols[0]], ...pgCols.slice(1).map(i => c[i]))).join('');
     return '<div class="card sc"><h3>30-Year Macroeconomic &amp; Market History (' + H0.length + ' / 360 months recorded)</h3>'
       + '<div class="row" style="margin-bottom:6px"><button class="g ' + (!histAnn ? 'on' : '') + '" onclick="histAnn=false;render()">Monthly (up to 360 mo)</button><button class="g ' + (histAnn ? 'on' : '') + '" onclick="histAnn=true;render()">Annualized (up to 30 yr)</button></div>'
-      + '<div class="tbl-pg"><button class="g ' + (histPg === 0 ? 'on' : '') + '" onclick="histPg=0;render()">Page 1: Pop · Jobs · Supply · Demand · Vac · Rent</button><button class="g ' + (histPg === 1 ? 'on' : '') + '" onclick="histPg=1;render()">Page 2: Infl · Cap · Rates · Carry</button><button class="g ' + (histPg === 2 ? 'on' : '') + '" onclick="histPg=2;render()">Page 3: Constr · Value $/Unit</button><span class="mut">Page ' + (histPg + 1) + ' of 3 — first column frozen (sticky)</span></div>'
+      + '<div class="tbl-pg"><button class="g ' + (histPg === 0 ? 'on' : '') + '" onclick="histPg=0;render()">Pop · Jobs · Supply · Demand · Vac · Rent</button><button class="g ' + (histPg === 1 ? 'on' : '') + '" onclick="histPg=1;render()">Infl · Cap · Rates · Carry</button><button class="g ' + (histPg === 2 ? 'on' : '') + '" onclick="histPg=2;render()">Constr · Value $/Unit</button><span class="mut">Showing: ' + ['Pop · Jobs · Supply · Demand · Vac · Rent', 'Infl · Cap · Rates · Carry', 'Constr · Value $/Unit'][histPg] + ' — first column frozen (sticky)</span></div>'
       + '<table><tr>' + pgCols.map(i => '<th>' + heads[i] + '</th>').join('') + '</tr>' + rows + '</table></div>';
   }
 
@@ -10955,7 +11289,7 @@ function monthly() {
       tr('Avg completed value $/Unit', 'Stabilized NOI ÷ age-adjusted cap rate', fmt(avgVal()))
     ];
     const statShown = econStatsPg === 0 ? statRows.slice(0, 15) : statRows.slice(15); // v29 FIX (verifier-found): the Current Macroeconomic Statistics table was 3 columns but 1,816px wide — its middle (explanation) column never wrapped, so all 30 rows forced one enormous table. It is now paged by ROWS (15 + 15, econStatsPg) on top of the phone wrap fix; each page fits the card.
-    const statPgHtml = '<div class="tbl-pg"><button class="g ' + (econStatsPg === 0 ? 'on' : '') + '" onclick="econStatsPg=0;render()">Page 1: Economy · Jobs · Housing</button><button class="g ' + (econStatsPg === 1 ? 'on' : '') + '" onclick="econStatsPg=1;render()">Page 2: Rates · Tax · Land · Costs</button><span class="mut">Page ' + (econStatsPg + 1) + ' of 2 — rows ' + (econStatsPg === 0 ? '1–15' : '16–30') + ' of 30</span></div>';
+    const statPgHtml = '<div class="tbl-pg"><button class="g ' + (econStatsPg === 0 ? 'on' : '') + '" onclick="econStatsPg=0;render()">Economy · Jobs · Housing</button><button class="g ' + (econStatsPg === 1 ? 'on' : '') + '" onclick="econStatsPg=1;render()">Rates · Tax · Land · Costs</button><span class="mut">Showing: ' + (econStatsPg === 0 ? 'Economy · Jobs · Housing' : 'Rates · Tax · Land · Costs') + ' — rows ' + (econStatsPg === 0 ? '1–15' : '16–30') + ' of 30</span></div>';
     const statCardHtml = '<div class="card sc"><h3>Current Macroeconomic Statistics</h3>' + statPgHtml + '<table>' + statShown.join('') + '</table></div>';
     let eh = renderHistoryCharts() // v21 E: the 30-Year Historical Trajectory is first — above Market Statistics, Demand Generators and Historical Data
       + '<div class="card"><div class="row acc-head"><button class="g acc-toggle" onclick="econOpen.stats=!econOpen.stats;render()">' + (econOpen.stats ? '▾' : '▸') + ' Market Statistics</button></div>' + (econOpen.stats ? statCardHtml : '') + '</div>'
@@ -10974,6 +11308,7 @@ function monthly() {
   }
 
   /** Dispatches the active tab to its renderer; simulation state updates are driven separately by tick() and monthly(). */
+  let renderTabPrev = null; // v31 item 11: the tab render() last saw (see the hidePfMenu guard inside render())
   function render() {
     // v27 SCROLL: the active tab's innerHTML is rebuilt on every tick (1x = a tick every 400ms), and a rebuild must not move the viewport. Headless Chrome holds scrollTop by anchoring (the diagnostic probe measured exactly 0 drift everywhere), but Yang's Galaxy S25 scrolls down on its own at 1x — so the position is made EXPLICIT: capture it before the rebuild, restore it after. Only when the tab does not change during this render (a tab switch, e.g. the tour auto-advancing, keeps today's behaviour). Prices still update every tick; nothing is skipped; the v26 trade-dropdown focus guards are untouched (a skipped render changes no scroll at all).
     const rt = tab;
@@ -10981,7 +11316,7 @@ function monthly() {
     const st = sec ? sec.scrollTop : 0, sl = sec ? sec.scrollLeft : 0;
     const sideEl = document.querySelector('#side');
     const sst = sideEl ? sideEl.scrollTop : 0;
-    hidePfMenu();
+    if (tab !== renderTabPrev) { hidePfMenu(); renderTabPrev = tab; } // v31 item 11: the Action menu must survive the 1x daily re-render (an unconditional hidePfMenu() at the top of render() closed it on EVERY tick, ~400ms after it opened). It now closes only when the TAB changes — and still closes when a menu item is clicked (each item calls hidePfMenu()), on Escape, and on a tap outside it.
     hdr();
     updateTicker(); // v21 I: the news ticker above the bottom bar updates live on every render
     if (tourActive) tourCheckProgress(); // v22 A: the tour auto-advances when the player does the step it teaches

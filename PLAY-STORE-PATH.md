@@ -2,23 +2,23 @@
 
 ## What this package is
 
-The v30 build (stamp 26.12.02 1458hrs) as an installable Progressive Web App. The
+The v31 build (stamp 26.12.03 1557hrs) as an installable Progressive Web App. The
 game file itself is untouched apart from five small PWA additions in this copy:
 a manifest link, a theme colour, a favicon, and service-worker registration.
-Everything else is the delivered v30 standalone, byte for byte.
+Everything else is the delivered v31 standalone, byte for byte.
 
 **Files in this folder**
 
 | File | What it is |
 |---|---|
-| `index.html` | The v30 game + PWA wiring (1,411,964 bytes) |
+| `index.html` | The v31 game + PWA wiring (1,453,201 bytes) |
 | `manifest.webmanifest` | App name, icons, colours, start URL |
 | `sw.js` | Offline cache — the whole game works with no connection after first visit |
 | `icon-192.png`, `icon-512.png` | App icons (royal blue, gold $, skyline) |
 | `icon-512-maskable.png` | Maskable icon for Android adaptive icons |
 | `favicon.ico` | Browser tab icon |
 
-**Verified 2 Dec 2026** (headless Chrome, phone viewport, local server): page
+**Verified 3 Dec 2026** (headless Chrome, phone viewport, local server): page
 title, game UI, manifest parses, 512 icon fetchable, service worker registered
 and active, offline reload serves the game, zero console/page/request errors —
 7/7 checks.
