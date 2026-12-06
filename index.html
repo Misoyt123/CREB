@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script>
-    // PWA: register the offline service worker (v33 build).
+    // PWA: register the offline service worker (v34 build).
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js').catch(function (e) { console.warn('SW registration failed:', e); });
@@ -3974,6 +3974,475 @@ CREAssets.hospital = (function () {
     build: function (quality) { applyQuality(quality); return { group: B, animated: [{ update: function (dt, t) { tickFn(t, dt); } }], dusk: DUSK, lamps: [], windows: [], setDusk: setDuskFn }; },
     dusk: DUSK
   };
+
+})();
+
+</script>
+<script>
+/* ============================================================
+   CRE BILLIONAIRE — BUILDING ASSET: Northgate Distribution (1x1 parcel)
+   Layout Revision v34 (stamp 26.12.06 1500hrs).
+   Light industrial unit, Bay 7 — modern single-storey warehouse with
+   standing-seam cladding, a two-storey glazed office corner with
+   entrance canopy, four numbered loading docks with shelters,
+   levelers and wheel guides, a 5 x 5 m drive-in door, rooftop HVAC,
+   skylights, low vent stacks and a solar array on a flat roof.
+   NO chimney — this is light industrial, not heavy plant.
+   Footprint 66 x 66 m (whole 1x1 parcel incl. yard), height ~12 m.
+   Plug-and-play: load after js/three.min.js, then call
+   CREAssets.industrial.build(quality) — quality is 'ultra' | 'high' |
+   'medium' | 'low' (the game's Graphics setting; default 'ultra').
+   build(quality) returns { group, animated, dusk, lamps, windows };
+   `dusk` is the registry of { material, emissiveIntensity } entries
+   the host drives at dusk (office interior glow + lamp heads —
+   emissive only, NO point lights: v33 removed asset dusk point
+   lights and they stay removed).
+   SINGLETON in the mockup: build() returns the one shared group,
+   re-qualified by applyQuality(); the host clones it when a second
+   Industrial lot is placed (1-3 per city).
+   Parcel ground is the integrator's job and is NOT baked in; the
+   concrete slab / asphalt yard / car park / sidewalk kept here are
+   part of the building's own site design (the host's
+   buildGroundDetails adds nothing for Industrial).
+   Builder code is the mockup's own, copied verbatim except for the
+   entry wrapper below and the adaptations noted inline:
+   - the mockup's renderer / scene / camera / controls / lights /
+     UI / clouds / road traffic are dropped (the game provides them);
+   - the mockup's 300 m road + far grass disc are dropped (the game
+     provides roads and the ground plane);
+   - THREE.BufferGeometryUtils.mergeGeometries is NOT in the game's
+     three.min.js, so the batching merge is the vendored mergeGeoms()
+     fallback already carried by midrise.js / glass.js;
+   - the two dusk point lights (yard + car park) are deleted; dusk
+     is the emissive registry only.
+   Source: /home/hatch/workspace/ts-spaces/light-industrial-building/index.html
+   (the approved True 3D mockup, "Northgate Distribution", Bay 7).
+   ============================================================ */
+window.CREAssets = window.CREAssets || {};
+CREAssets.industrial = (function () {
+
+"use strict";
+
+/* ---------- procedural textures (the mockup's own) ---------- */
+function canvasTex(w, h, draw, rx, ry) {
+  var c = document.createElement("canvas"); c.width = w; c.height = h;
+  draw(c.getContext("2d"), w, h);
+  var t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx || 1, ry || 1);
+  t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+var cladTex = canvasTex(256, 256, function (g, w, h) {
+  g.fillStyle = "#a7adb4"; g.fillRect(0, 0, w, h);
+  for (var x = 0; x < w; x += 32) {
+    g.fillStyle = "rgba(255,255,255,.20)"; g.fillRect(x, 0, 3, h);
+    g.fillStyle = "rgba(30,36,42,.38)"; g.fillRect(x + 5, 0, 4, h);
+    g.fillStyle = "rgba(70,78,86,.25)"; g.fillRect(x + 16, 0, 10, h);
+  }
+  g.fillStyle = "rgba(30,36,42,.20)"; g.fillRect(0, 0, w, 2); g.fillRect(0, h - 2, w, 2);
+}, 10, 1);
+var rollerTex = canvasTex(128, 128, function (g, w, h) {
+  g.fillStyle = "#79828c"; g.fillRect(0, 0, w, h);
+  for (var y = 0; y < h; y += 16) {
+    g.fillStyle = "rgba(255,255,255,.22)"; g.fillRect(0, y, w, 3);
+    g.fillStyle = "rgba(20,24,28,.45)"; g.fillRect(0, y + 12, w, 4);
+  }
+}, 1, 2);
+var concreteTex = canvasTex(256, 256, function (g, w, h) {
+  g.fillStyle = "#b3b0a9"; g.fillRect(0, 0, w, h);
+  for (var i = 0; i < 2600; i++) {
+    g.fillStyle = Math.random() > 0.5 ? "rgba(60,58,52,.10)" : "rgba(255,255,255,.08)";
+    g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+  }
+  g.strokeStyle = "rgba(70,68,62,.5)"; g.lineWidth = 2;
+  g.strokeRect(1, 1, w - 2, h - 2);
+}, 8, 8);
+var asphaltTex = canvasTex(256, 256, function (g, w, h) {
+  g.fillStyle = "#43464a"; g.fillRect(0, 0, w, h);
+  for (var i = 0; i < 3200; i++) {
+    g.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,.06)" : "rgba(0,0,0,.14)";
+    g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+  }
+}, 6, 6);
+function textTex(lines, fg, bg, w, h, fontPx) {
+  return canvasTex(w || 512, h || 128, function (g, W, H) {
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle";
+    var px = fontPx || 56;
+    g.font = "700 " + px + "px 'Segoe UI', Arial, sans-serif";
+    if (lines.length === 1) g.fillText(lines[0], W / 2, H / 2 + 2);
+    else { g.fillText(lines[0], W / 2, H / 2 - px * 0.55); g.font = "600 " + Math.round(px * 0.62) + "px 'Segoe UI', Arial, sans-serif"; g.fillText(lines[1], W / 2, H / 2 + px * 0.62); }
+  }, 1, 1);
+}
+
+/* ---------- materials (the mockup's own) ---------- */
+function std(color, rough, metal, extra) {
+  var m = new THREE.MeshStandardMaterial({ color: color, roughness: rough, metalness: metal });
+  if (extra) for (var k in extra) m[k] = extra[k];
+  return m;
+}
+var M = {
+  clad: new THREE.MeshStandardMaterial({ map: cladTex, roughness: 0.48, metalness: 0.35 }),
+  cladDark: std(0x4a5058, 0.55, 0.3),
+  trim: std(0x2e3339, 0.45, 0.4),
+  parapet: std(0x878e96, 0.55, 0.3),
+  roof: std(0x5a5e60, 0.9, 0.05),
+  roller: new THREE.MeshStandardMaterial({ map: rollerTex, roughness: 0.5, metalness: 0.4 }),
+  concrete: new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.95, metalness: 0 }),
+  asphalt: new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 1, metalness: 0 }),
+  glass: new THREE.MeshPhysicalMaterial({ color: 0x7fb2cc, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.55, depthWrite: false }),
+  glassDark: std(0x223140, 0.15, 0.3),
+  mullion: std(0x23282e, 0.4, 0.5),
+  white: std(0xe8e9e7, 0.7, 0.05),
+  yellow: std(0xf2b705, 0.55, 0.15),
+  black: std(0x17191c, 0.8, 0.1),
+  rubber: std(0x1c1e20, 0.95, 0),
+  red: std(0x9e2b23, 0.6, 0.1),
+  hvac: std(0x9aa0a6, 0.45, 0.5),
+  solar: std(0x1d3550, 0.25, 0.4),
+  hedge: std(0x39543a, 1, 0),
+  trunk: std(0x5d4a36, 1, 0),
+  leaf: std(0x4c7048, 1, 0),
+  leaf2: std(0x5d814f, 1, 0),
+  grass: std(0x77875f, 1, 0),
+  wood: std(0x8a6b42, 0.9, 0),
+  wood2: std(0x9c7c50, 0.9, 0),
+  barrelBlue: std(0x39506b, 0.6, 0.3),
+  barrelRed: std(0x6e1f1f, 0.6, 0.3),
+  cabBlue: std(0x39506b, 0.35, 0.35),
+  skylight: new THREE.MeshPhysicalMaterial({ color: 0xbfe0ee, roughness: 0.15, metalness: 0, transparent: true, opacity: 0.7 }),
+  interior: new THREE.MeshStandardMaterial({ color: 0x3a3f45, emissive: 0xffca7a, emissiveIntensity: 0, roughness: 0.9 }),
+  lampHead: new THREE.MeshStandardMaterial({ color: 0x2c2f33, emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.6 })
+};
+
+/* ---------- geometry batching: one mesh per (parent, material, shadow flag) ----------
+   The mockup's own batching, except the merge step: the mockup calls
+   THREE.BufferGeometryUtils.mergeGeometries, which the game's
+   core-only three.min.js (r152) does NOT ship (the mockups bundle a
+   larger three.min.js that includes the utils). The vendored
+   mergeGeoms() fallback below is the same one midrise.js / glass.js
+   already carry — it uses BufferGeometryUtils when present and
+   otherwise concatenates the indexed geometries (same triangles,
+   same result). */
+function mergeGeoms(geos) {
+  if (THREE.BufferGeometryUtils && THREE.BufferGeometryUtils.mergeGeometries)
+    return THREE.BufferGeometryUtils.mergeGeometries(geos, false);
+  var names = Object.keys(geos[0].attributes);
+  var vCount = 0, iCount = 0, gi;
+  for (gi = 0; gi < geos.length; gi++) {
+    if (!geos[gi].index) throw new Error("mergeGeoms: unindexed geometry");
+    if (Object.keys(geos[gi].attributes).join(",") !== names.join(","))
+      throw new Error("mergeGeoms: mismatched attributes");
+    vCount += geos[gi].attributes.position.count;
+    iCount += geos[gi].index.count;
+  }
+  var merged = new THREE.BufferGeometry();
+  names.forEach(function (name) {
+    var itemSize = geos[0].attributes[name].itemSize;
+    var arr = new Float32Array(vCount * itemSize), off = 0;
+    geos.forEach(function (g) {
+      arr.set(g.attributes[name].array, off);
+      off += g.attributes[name].count * itemSize;
+    });
+    merged.setAttribute(name, new THREE.BufferAttribute(arr, itemSize));
+  });
+  var idx = new (vCount > 65535 ? Uint32Array : Uint16Array)(iCount);
+  var vo = 0, io = 0;
+  geos.forEach(function (g) {
+    var ia = g.index.array;
+    for (var i = 0; i < ia.length; i++) idx[io + i] = ia[i] + vo;
+    io += ia.length; vo += g.attributes.position.count;
+  });
+  merged.setIndex(new THREE.BufferAttribute(idx, 1));
+  return merged;
+}
+var _buckets = [], _bmap = {};
+function _push(parent, mat, geo, shadow) {
+  var key = parent.id + ":" + mat.id + ":" + (shadow ? 1 : 0);
+  var b = _bmap[key];
+  if (!b) { b = { parent: parent, mat: mat, geos: [], shadow: shadow }; _bmap[key] = b; _buckets.push(b); }
+  b.geos.push(geo);
+}
+var _m4 = new THREE.Matrix4(), _e = new THREE.Euler();
+function _xform(geo, x, y, z, o) {
+  _e.set(o && o.rx || 0, o && o.ry || 0, o && o.rz || 0);
+  _m4.makeRotationFromEuler(_e); _m4.setPosition(x, y, z);
+  geo.applyMatrix4(_m4);
+  return geo;
+}
+function box(parent, w, h, d, mat, x, y, z, o) {
+  _push(parent, mat, _xform(new THREE.BoxGeometry(w, h, d), x, y, z, o), !(o && o.shadow === false));
+}
+function cyl(parent, rt, rb, h, mat, x, y, z, seg, o) {
+  _push(parent, mat, _xform(new THREE.CylinderGeometry(rt, rb, h, seg || 14), x, y, z, o), !(o && o.shadow === false));
+}
+function sph(parent, r, mat, x, y, z, o) {
+  var g = new THREE.SphereGeometry(r, 12, 10);
+  if (o && o.sy) g.scale(1, o.sy, 1);
+  _push(parent, mat, _xform(g, x, y, z, o), !(o && o.shadow === false));
+}
+function finalizeBatches() {
+  _buckets.forEach(function (b) {
+    var merged = mergeGeoms(b.geos);
+    var mesh = new THREE.Mesh(merged, b.mat);
+    mesh.castShadow = b.shadow; mesh.receiveShadow = true;
+    b.parent.add(mesh);
+    b.geos.forEach(function (g) { g.dispose(); });
+  });
+  _buckets = []; _bmap = {};
+}
+function signMesh(parent, w, h, tex, x, y, z) {
+  var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+  m.position.set(x, y, z); m.castShadow = false; m.receiveShadow = true;
+  parent.add(m); return m;
+}
+
+var world = new THREE.Group();
+var gMicro = new THREE.Group(); world.add(gMicro);   // hidden below High
+var gProps = new THREE.Group(); world.add(gProps);   // hidden at Low
+
+/* ---------- ground / parcel (site design; the 300 m road + far grass
+   disc are the game's job and are dropped) ---------- */
+box(world, 66, 0.3, 66, M.concrete, 0, 0.15, 0, { shadow: false });       // parcel slab
+box(world, 62, 0.1, 24, M.asphalt, 0, 0.32, 19, { shadow: false });       // yard
+box(world, 17, 0.1, 40, M.asphalt, -23.5, 0.32, -2, { shadow: false });   // car park
+box(world, 66, 0.08, 2.4, M.concrete, 0, 0.34, 32.4, { shadow: false });  // sidewalk
+
+/* ---------- warehouse shell ---------- */
+var WH = { w: 48, d: 28, h: 9.5, x: 0, z: -8 }; // front wall z = 6
+var wh = new THREE.Group(); world.add(wh);
+box(wh, WH.w, WH.h, WH.d, M.clad, WH.x, WH.h / 2 + 0.3, WH.z);
+box(wh, WH.w + 0.5, 0.35, WH.d + 0.5, M.roof, WH.x, WH.h + 0.45, WH.z);
+box(wh, WH.w + 0.7, 0.85, 0.45, M.parapet, WH.x, WH.h + 0.85, WH.z + WH.d / 2 + 0.1);
+box(wh, WH.w + 0.7, 0.85, 0.45, M.parapet, WH.x, WH.h + 0.85, WH.z - WH.d / 2 - 0.1);
+box(wh, 0.45, 0.85, WH.d + 0.7, M.parapet, WH.x - WH.w / 2 - 0.1, WH.h + 0.85, WH.z);
+box(wh, 0.45, 0.85, WH.d + 0.7, M.parapet, WH.x + WH.w / 2 + 0.1, WH.h + 0.85, WH.z);
+box(wh, WH.w + 0.24, 0.9, WH.d + 0.24, M.cladDark, WH.x, 0.75, WH.z);      // plinth
+[-1, 1].forEach(function (s) {                                            // clerestory bands
+  box(wh, 0.14, 1.5, WH.d - 6, M.skylight, WH.x + s * (WH.w / 2 + 0.03), 7.6, WH.z, { shadow: false });
+  for (var i = 0; i < 7; i++) box(gMicro, 0.1, 1.5, 0.14, M.mullion, WH.x + s * (WH.w / 2 + 0.06), 7.6, WH.z - 10 + i * 3.4);
+});
+box(wh, 30, 1.3, 0.14, M.skylight, 8, 7.9, WH.z + WH.d / 2 + 0.03, { shadow: false });
+[[-24, -22], [24, -22], [-24, 6], [24, 6]].forEach(function (p) {         // downpipes
+  cyl(gMicro, 0.09, 0.09, WH.h, M.trim, p[0] + (p[0] < 0 ? -0.25 : 0.25), WH.h / 2 + 0.3, p[1] + (p[1] < 0 ? -0.25 : 0.25), 8);
+});
+signMesh(wh, 17, 1.5, textTex(["NORTHGATE  DISTRIBUTION"], "#f5f6f7", "#2e3339", 1024, 96, 58), 8, 8.1, WH.z + WH.d / 2 + 0.12);
+
+/* ---------- loading docks (front wall, z = 6) ---------- */
+var dockX = [0.5, 7.5, 14.5, 21.5];
+var dockTop = 1.25;
+box(wh, 30, dockTop, 2.2, M.concrete, 11, dockTop / 2 + 0.3, 7.1);         // dock platform
+dockX.forEach(function (dx, i) {
+  box(wh, 4.4, 5.4, 0.3, M.cladDark, dx, dockTop + 2.7 + 0.3, 6.02);
+  box(wh, 3.6, 4.4, 0.16, M.roller, dx, dockTop + 2.2 + 0.3, 6.2, { shadow: false });
+  box(wh, 3.2, 0.28, 0.5, M.black, dx, dockTop + 0.44, 6.45);
+  box(gMicro, 0.32, 0.55, 0.3, M.rubber, dx - 1.65, dockTop + 0.35, 6.35);
+  box(gMicro, 0.32, 0.55, 0.3, M.rubber, dx + 1.65, dockTop + 0.35, 6.35);
+  box(wh, 0.28, 4.6, 0.9, M.cladDark, dx - 2.05, dockTop + 2.3 + 0.3, 6.4);
+  box(wh, 0.28, 4.6, 0.9, M.cladDark, dx + 2.05, dockTop + 2.3 + 0.3, 6.4);
+  box(wh, 4.4, 0.22, 1.0, M.cladDark, dx, dockTop + 4.85 + 0.3, 6.45);
+  signMesh(wh, 0.95, 0.95, textTex([String(i + 1)], "#16181a", "#f2b705", 128, 128, 84), dx, dockTop + 5.55, 6.25);
+  box(gMicro, 0.18, 0.22, 5.5, M.yellow, dx - 1.5, 0.5, 10.6);
+  box(gMicro, 0.18, 0.22, 5.5, M.yellow, dx + 1.5, 0.5, 10.6);
+  cyl(gMicro, 0.11, 0.11, 1.05, M.yellow, dx - 2.3, 0.85, 8.35, 10);
+  cyl(gMicro, 0.11, 0.11, 1.05, M.yellow, dx + 2.3, 0.85, 8.35, 10);
+});
+/* drive-in door on east wall + ramp + fire exit */
+box(wh, 0.2, 5.5, 5.6, M.cladDark, WH.w / 2 + 0.02, 3.05, -2);
+box(wh, 0.16, 5, 5, M.roller, WH.w / 2 + 0.05, 2.8, -2, { shadow: false });
+box(wh, 4.5, 0.18, 6.4, M.concrete, WH.w / 2 + 2.2, 0.36, -2, { rz: -0.045 });
+box(gMicro, 0.14, 2.3, 1.1, M.red, WH.w / 2 + 0.05, 1.45, 8);
+box(gMicro, 1.4, 0.12, 1.8, M.concrete, WH.w / 2 + 0.7, 0.36, 8);
+
+/* ---------- roof plant ---------- */
+var roofG = new THREE.Group(); wh.add(roofG);
+[[-15, -14], [-4, -16], [7, -13], [16, -17]].forEach(function (p, i) {
+  box(roofG, 3.6, 1.5, 2.2, M.hvac, p[0], WH.h + 1.37, p[1]);
+  cyl(roofG, 0.72, 0.72, 0.22, M.trim, p[0] - 0.8, WH.h + 2.22, p[1], 20);
+  cyl(roofG, 0.72, 0.72, 0.22, M.trim, p[0] + 0.8, WH.h + 2.22, p[1], 20);
+  box(roofG, 1.1, 0.9, 0.14, M.cladDark, p[0], WH.h + 1.42, p[1] + 1.12);
+  if (i % 2 === 0) box(gMicro, 0.5, 0.5, 1.6, M.hvac, p[0] + 2.05, WH.h + 1.12, p[1]);
+});
+[[-19, -4], [11, -3], [20, -8]].forEach(function (p) {                     // low vent stacks
+  cyl(roofG, 0.3, 0.3, 1.15, M.hvac, p[0], WH.h + 1.15, p[1], 12);
+  cyl(roofG, 0.52, 0.34, 0.32, M.trim, p[0], WH.h + 1.85, p[1], 12, { shadow: false });
+});
+[-9, 1].forEach(function (zx) {                                           // skylight strips
+  box(roofG, 26.3, 0.14, 1.9, M.trim, -1, WH.h + 0.6, zx);
+  box(roofG, 26, 0.32, 1.7, M.skylight, -1, WH.h + 0.75, zx, { shadow: false });
+});
+for (var sx = 0; sx < 6; sx++) for (var sz = 0; sz < 2; sz++) {           // solar array
+  box(roofG, 2.1, 0.09, 1.5, M.solar, 6.5 + sx * 2.5, WH.h + 1.05, -19.5 + sz * 2.1, { rx: -0.32 });
+  box(gMicro, 0.09, 0.5, 0.09, M.trim, 6.5 + sx * 2.5 - 0.8, WH.h + 0.8, -19.5 + sz * 2.1);
+  box(gMicro, 0.09, 0.5, 0.09, M.trim, 6.5 + sx * 2.5 + 0.8, WH.h + 0.8, -19.5 + sz * 2.1);
+}
+
+/* ---------- office block (front-west, glazed, 2 storeys) ---------- */
+var OF = { x: -17, z: 11, w: 14, d: 10, h: 7.4 };
+var of = new THREE.Group(); world.add(of);
+box(of, OF.w, 0.9, OF.d, M.cladDark, OF.x, 0.75, OF.z);
+box(of, OF.w - 0.7, OF.h - 0.9, OF.d - 0.7, M.interior, OF.x, (OF.h - 0.9) / 2 + 1.2, OF.z, { shadow: false });
+function glassWall(w, h, x, y, z, ry) {
+  var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), M.glass);
+  m.position.set(x, y, z); m.rotation.y = ry || 0; m.renderOrder = 3; of.add(m); return m;
+}
+glassWall(OF.w - 0.4, OF.h - 1.1, OF.x, OF.h / 2 + 0.85, OF.z + OF.d / 2);
+glassWall(OF.d - 0.4, OF.h - 1.1, OF.x - OF.w / 2, OF.h / 2 + 0.85, OF.z, Math.PI / 2);
+glassWall(OF.d - 0.4, OF.h - 1.1, OF.x + OF.w / 2, OF.h / 2 + 0.85, OF.z, Math.PI / 2);
+for (var mi = 0; mi <= 7; mi++) box(of, 0.14, OF.h - 1.0, 0.16, M.mullion, OF.x - OF.w / 2 + 0.3 + mi * (OF.w - 0.6) / 7, OF.h / 2 + 0.85, OF.z + OF.d / 2 + 0.03);
+for (var mj = 0; mj <= 5; mj++) box(of, 0.16, OF.h - 1.0, 0.14, M.mullion, OF.x - OF.w / 2 - 0.03, OF.h / 2 + 0.85, OF.z - OF.d / 2 + 0.3 + mj * (OF.d - 0.6) / 5);
+[2.05, 4.35, 6.6].forEach(function (yy) {
+  box(of, OF.w - 0.3, 0.14, 0.16, M.mullion, OF.x, yy, OF.z + OF.d / 2 + 0.03);
+  box(of, 0.16, 0.14, OF.d - 0.3, M.mullion, OF.x - OF.w / 2 - 0.03, yy, OF.z);
+});
+box(of, OF.w, OF.h, 0.4, M.clad, OF.x, OF.h / 2 + 0.3, OF.z - OF.d / 2 + 0.2);
+box(of, OF.w + 0.6, 0.4, OF.d + 0.6, M.roof, OF.x, OF.h + 0.5, OF.z);
+box(of, OF.w + 0.7, 0.7, 0.35, M.parapet, OF.x, OF.h + 0.95, OF.z + OF.d / 2 + 0.15);
+box(of, 0.35, 0.7, OF.d + 0.7, M.parapet, OF.x - OF.w / 2 - 0.15, OF.h + 0.95, OF.z);
+box(of, 3.2, 1.3, 1.8, M.hvac, OF.x + 3.5, OF.h + 1.3, OF.z - 2);
+box(of, 3.4, 2.9, 0.14, M.glassDark, OF.x, 1.75, OF.z + OF.d / 2 + 0.06, { shadow: false });
+box(gMicro, 0.08, 2.2, 0.1, M.mullion, OF.x, 1.6, OF.z + OF.d / 2 + 0.14);
+box(of, 5.6, 0.22, 3.0, M.trim, OF.x, 3.35, OF.z + OF.d / 2 + 1.6);         // canopy
+cyl(gMicro, 0.05, 0.05, 1.6, M.trim, OF.x - 2.4, 4.1, OF.z + OF.d / 2 + 2.7, 6, { rx: 0.5 });
+cyl(gMicro, 0.05, 0.05, 1.6, M.trim, OF.x + 2.4, 4.1, OF.z + OF.d / 2 + 2.7, 6, { rx: 0.5 });
+box(of, 5.2, 0.22, 2.2, M.concrete, OF.x, 0.42, OF.z + OF.d / 2 + 1.1);
+box(of, 6.4, 0.12, 3.0, M.concrete, OF.x, 0.33, OF.z + OF.d / 2 + 1.5);
+signMesh(of, 6.6, 0.95, textTex(["UNIT 7 · OFFICE"], "#16181a", "#f2b705", 1024, 128, 72), OF.x, 7.15, OF.z + OF.d / 2 + 0.3);
+box(of, 3.2, 3.4, 4.6, M.clad, OF.x + 5.4, 2.0, 6.8);                       // link corridor
+
+/* ---------- vehicles ---------- */
+function car(color, x, z, ry) {
+  var g = new THREE.Group(); g.position.set(x, 0.37, z); g.rotation.y = ry || 0; gProps.add(g);
+  var cm = std(color, 0.35, 0.4);
+  box(g, 1.78, 0.55, 4.3, cm, 0, 0.55, 0);
+  box(g, 1.6, 0.5, 2.2, M.glassDark, 0, 1.05, -0.15);
+  box(g, 1.84, 0.16, 4.36, M.trim, 0, 0.3, 0);
+  [[-0.82, 1.35], [0.82, 1.35], [-0.82, -1.35], [0.82, -1.35]].forEach(function (w) {
+    cyl(g, 0.33, 0.33, 0.2, M.rubber, w[0], 0.33, w[1], 14, { rz: Math.PI / 2 });
+  });
+  return g;
+}
+var carCols = [0xb9bdc2, 0x39506b, 0x6e1f1f, 0x2c2f33, 0xd8d5cd, 0x51606e];
+carCols.forEach(function (c, i) { car(c, -28.6, -16 + i * 6.4, 0); });
+car(0x8a4f22, -18.6, 12.5, Math.PI / 2);
+for (var pi = 0; pi <= 6; pi++) box(world, 0.12, 0.03, 5.4, M.white, -27.4, 0.39, -19.2 + pi * 6.4, { shadow: false });
+for (var pj = 0; pj <= 2; pj++) box(world, 5.4, 0.03, 0.12, M.white, -21.2 + pj * 5.6, 0.39, 15.6, { shadow: false });
+
+/* box truck backed onto dock 2 */
+var truck = new THREE.Group(); truck.position.set(7.5, 0, 0); gProps.add(truck);
+box(truck, 2.6, 2.9, 8.6, M.white, 0, dockTop + 1.75, 12.6);
+box(truck, 2.62, 0.5, 8.62, M.trim, 0, dockTop + 0.45, 12.6);
+signMesh(truck, 2.2, 0.8, textTex(["NORTHGATE"], "#39506b", "#e8e9e7", 512, 128, 64), 0, dockTop + 2.3, 16.95);
+var cab = new THREE.Group(); cab.position.set(0, 0, 18.6); truck.add(cab);
+box(cab, 2.5, 1.7, 2.3, M.cabBlue, 0, 1.35, 0);
+box(cab, 2.3, 0.75, 0.14, M.glassDark, 0, 1.75, 1.16, { shadow: false });
+box(cab, 2.54, 0.5, 2.34, M.trim, 0, 0.42, 0);
+[[-1.05, 17.9], [1.05, 17.9], [-1.05, 11.4], [1.05, 11.4]].forEach(function (w) {
+  cyl(truck, 0.52, 0.52, 0.3, M.rubber, w[0], 0.52, w[1], 16, { rz: Math.PI / 2 });
+});
+[[-1.05, 0.7], [1.05, 0.7]].forEach(function (w) {
+  cyl(cab, 0.52, 0.52, 0.3, M.rubber, w[0], 0.52, w[1], 16, { rz: Math.PI / 2 });
+});
+/* forklift by dock 4, carrying a crate */
+var fk = new THREE.Group(); fk.position.set(24.5, 0.37, 12.5); fk.rotation.y = -0.5; gProps.add(fk);
+box(fk, 1.15, 0.65, 1.9, M.yellow, 0, 0.55, 0);
+box(fk, 1.05, 0.1, 1.7, M.black, 0, 1.55, -0.1);
+[[-0.5, 0.75], [0.5, 0.75], [-0.5, -0.85], [0.5, -0.85]].forEach(function (p) {
+  box(fk, 0.09, 1.6, 0.09, M.black, p[0], 1.15, p[1] * 0.35);
+  cyl(fk, 0.3, 0.3, 0.18, M.rubber, p[0] * 1.12, 0.3, p[1], 12, { rz: Math.PI / 2 });
+});
+box(fk, 0.09, 2.1, 0.09, M.trim, -0.45, 1.4, 1.05); box(fk, 0.09, 2.1, 0.09, M.trim, 0.45, 1.4, 1.05);
+box(fk, 1.0, 0.08, 0.08, M.trim, 0, 2.42, 1.05);
+box(fk, 0.07, 1.1, 0.5, M.trim, -0.2, 0.6, 1.35); box(fk, 0.07, 1.1, 0.5, M.trim, 0.2, 0.6, 1.35);
+box(fk, 1.2, 0.75, 1.2, M.wood, 0, 0.75, 2.2);
+
+/* ---------- yard furniture ---------- */
+function lampPost(x, z) {
+  cyl(world, 0.09, 0.13, 7.4, M.trim, x, 4.0, z, 10);
+  box(world, 0.16, 0.14, 1.7, M.trim, x, 7.65, z + 0.7);
+  box(world, 0.5, 0.14, 0.9, M.lampHead, x, 7.6, z + 1.35, { shadow: false });
+}
+lampPost(-6, 26); lampPost(20, 26); lampPost(-29, -20);
+/* v34: the mockup's two dusk point lights (yard + car park) are DELETED —
+   v33 removed asset dusk point lights and they stay removed; the lamp
+   heads light via the emissive DUSK registry below, as in v31. */
+
+/* perimeter fence (rear + sides) */
+var fenceMat = new THREE.MeshStandardMaterial({ color: 0x9aa2a8, roughness: 0.6, metalness: 0.4, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
+function fenceRun(w, x, z, ry) {
+  var g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry || 0; gMicro.add(g);
+  var mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 2.2, 0.04), fenceMat);
+  mesh.position.y = 1.4; mesh.renderOrder = 2; g.add(mesh);
+  box(g, w, 0.07, 0.07, M.trim, 0, 2.52, 0);
+  var n = Math.floor(w / 6);
+  for (var i = 0; i <= n; i++) cyl(g, 0.05, 0.05, 2.5, M.trim, -w / 2 + i * (w / n), 1.25, 0, 8);
+}
+fenceRun(64, 0, -32.4, 0);
+fenceRun(64, -32.4, 0, Math.PI / 2);
+fenceRun(64, 32.4, 0, Math.PI / 2);
+box(gMicro, 0.12, 2.0, 7, M.trim, 32.4, 1.3, 4);
+
+/* landscaping */
+function tree(x, z, s) {
+  cyl(world, 0.14 * s, 0.2 * s, 2.2 * s, M.trunk, x, 0.3 + 1.1 * s, z, 8);
+  sph(world, 1.7 * s, M.leaf, x, 0.3 + 3.3 * s, z);
+  sph(world, 1.25 * s, M.leaf2, x + 0.9 * s, 0.3 + 2.7 * s, z + 0.4 * s);
+  sph(world, 1.05 * s, M.leaf, x - 0.9 * s, 0.3 + 2.8 * s, z - 0.3 * s);
+}
+tree(-29, 27, 1.05); tree(-13, 28.5, 0.9); tree(27, 28, 1.1); tree(30.5, 12, 0.95); tree(-30.5, -26, 1);
+box(world, 9, 0.85, 1.1, M.hedge, -27.5, 0.72, 17.5);
+box(world, 9, 0.85, 1.1, M.hedge, -6.5, 0.72, 17.5);
+box(world, 1.1, 0.85, 7, M.hedge, 25.8, 0.72, -14);
+box(gMicro, 1.6, 0.55, 0.5, M.concrete, -20.5, 0.6, 16.6);
+box(gMicro, 1.6, 0.55, 0.5, M.concrete, -13.5, 0.6, 16.6);
+box(gMicro, 1.4, 0.35, 0.34, M.hedge, -20.5, 0.95, 16.6);
+box(gMicro, 1.4, 0.35, 0.34, M.hedge, -13.5, 0.95, 16.6);
+[[27, 20], [28.6, 20], [27.8, 21.6]].forEach(function (p) {
+  box(gProps, 1.3, 0.14, 1.3, M.wood, p[0], 0.45, p[1]);
+  box(gProps, 1.15, 0.8, 1.15, M.wood2, p[0], 0.95, p[1]);
+});
+cyl(gProps, 0.32, 0.32, 0.95, M.barrelBlue, 25.6, 0.85, 22.5, 14);
+cyl(gProps, 0.32, 0.32, 0.95, M.barrelRed, 26.4, 0.85, 22.9, 14);
+
+finalizeBatches();
+
+/* ---- Graphics quality levels (the mockup's own table) ----
+   build(quality) accepts 'low' | 'medium' | 'high' | 'ultra' (default
+   'ultra'). This asset builds once and scales by hiding the micro /
+   props groups: Ultra and High show everything; Medium hides the
+   micro detail (mullion strips, dock bumpers, wheel guides, bollards,
+   downpipes, fence, solar legs, planters) but keeps the props (cars,
+   truck, forklift, pallets, barrels); Low hides both — just the
+   warehouse, office, yard and trees, light enough for low-end phones.
+   (The mockup also scaled pixel ratio + shadows; the game owns those.) */
+function applyQuality(q) {
+  var qq = (q && typeof q === "string") ? q : "ultra";
+  gMicro.visible = (qq === "ultra" || qq === "high");
+  gProps.visible = (qq !== "low");
+  world.userData.quality = qq;
+}
+applyQuality("ultra");
+
+/* Dusk registry (the mockup's applyTime values, as the host's dusk
+   registry): the office interior glows warm through the glazing and
+   the lamp heads light up. Emissive only — no point lights (v33). */
+var DUSK = [
+  { m: M.interior, e: 0xffca7a, i: 2.1 },
+  { m: M.lampHead, e: 0xffd9a0, i: 2.4 }
+];
+
+return {
+  id: "industrial",
+  label: "Northgate Distribution",
+  parcel: "1x1",
+  kind: "industrial",
+  ground: "industrial",
+  footprint: { w: 66, d: 66, h: 12 },
+  singleton: true,
+  build: function (quality) { applyQuality(quality); return { group: world, animated: [], dusk: DUSK, lamps: [], windows: [] }; },
+  dusk: DUSK
+};
 
 })();
 
@@ -9041,8 +9510,10 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     // retailers and one 2x2 hospital replaces the old 1-2 small ones;
     // jobs scale as s^2*f*KK, so with two Gallerias the retail job
     // total roughly doubles vs v32 — that is the Q3 reading (two
-    // full malls), not two half-malls. (Q1: the Industrial count is
-    // unchanged — no industrial asset exists yet.)
+    // full malls), not two half-malls. (v34 Q1 resolved: the
+    // Industrial count is unchanged — 1-3 on 1x1 plots, as before —
+    // but each now renders the Northgate Distribution asset instead
+    // of the procedural stand-in.)
     const cl = S.civicLots || {};
     if (cl.hospital) chosen.push(['Hospital', cl.hospital]);
     if (cl.galleria) chosen.push(['Retail', cl.galleria]);
@@ -14522,11 +14993,12 @@ function monthly() {
   // v32 (ii): place one building asset group at (wx, wz), centred on
   // its parcel, at native scale (1 unit = 1 m — never scaled to fit).
   // Singleton assets (willow / office / galleria / cityhall /
-  // hospital — build() returns the shared group) are cloned when the
-  // group is already parented (Q2 — clone(true) shares geometry and
-  // materials, so it stays cheap; re-wiring a clone's animations is
-  // an open item, but the only animated singletons are Galleria and
-  // City Hall, both once-per-game). Returns false when the asset
+  // hospital / industrial — build() returns the shared group) are
+  // cloned when the group is already parented (Q2 — clone(true)
+  // shares geometry and materials, so it stays cheap; re-wiring a
+  // clone's animations is an open item, but the only animated
+  // singletons are Galleria and City Hall, both once-per-game — the
+  // industrial asset has no animations). Returns false when the asset
   // cannot be placed (the caller falls back to the legacy renderer).
   function placeBuildingAsset(asset, wx, wz, tile, rotY) {
     if (typeof CREAssets === 'undefined' || !CREAssets) return false;
@@ -14583,11 +15055,16 @@ function monthly() {
     return Math.atan2(gbx - cbx, gby - cby);
   }
   // v32 (ii): the landmark asset for a demand generator on a fitting
-  // lot. Industrial has no asset yet (Q1) and any wrong-size
-  // landmark returns null -> the legacy procedural landmark.
+  // lot. v34 (Q1 resolved): Industrial on a 1x1 lot returns the
+  // Northgate Distribution asset (assets/buildings/industrial.js) —
+  // the procedural stand-in is gone as the rendering path. Any
+  // wrong-size landmark returns null -> the legacy procedural
+  // landmark (the legacy branches survive only as the missing-asset
+  // fallback, J1).
   function assetForSrc(o) {
     if (typeof CREAssets === 'undefined' || !CREAssets) return null;
     if (o.k === 'Office' && o.s === 1) return CREAssets.office || null;
+    if (o.k === 'Industrial' && o.s === 1) return CREAssets.industrial || null; // v34 (Q1): the light industrial asset replaces the procedural stand-in
     if (o.k === 'Retail' && o.s === 2) return CREAssets.galleria || null;
     if (o.k === 'Hospital' && o.s === 2) return CREAssets.hospital || null;
     if (o.k === 'City Hall' && o.s === 2) return CREAssets.cityhall || null;
@@ -15848,10 +16325,11 @@ function monthly() {
    * amber / purple / rose). The forms are unchanged apart from v18 B-D.
    */
   // v32 (ii): demand-generator landmarks render as assets when they
-  // sit on a fitting lot — Office (1x1) -> Meridian Tower, Retail on
-  // a 2x2 -> the Galleria, Hospital on a 2x2 -> St Mary's, City Hall
-  // on a 2x2 -> City Hall. Industrial has no asset yet (Q1) and any
-  // wrong-size landmark falls back to the legacy procedural landmark.
+  // sit on a fitting lot — Office (1x1) -> Meridian Tower,
+  // Industrial (1x1) -> Northgate Distribution (v34, Q1 resolved),
+  // Retail on a 2x2 -> the Galleria, Hospital on a 2x2 -> St Mary's,
+  // City Hall on a 2x2 -> City Hall. Any wrong-size landmark falls
+  // back to the legacy procedural landmark (missing-asset fallback).
   function drawSrc(o) {
     const asset = assetForSrc(o);
     if (asset) {
@@ -15907,6 +16385,11 @@ function monthly() {
       cyl(grp, 0.05, 0.9, 11, flatMat(cols.tip, 0.4), 0, h * 1.06 + 5.5, 0);
       topH = h * 1.06 + 11;
     } else if (o.k === 'Industrial') {
+      // v34 (J1): the legacy procedural Industrial landmark — now the
+      // missing-asset FALLBACK only (drawSrc places the Northgate
+      // Distribution asset whenever it registers). Kept verbatim,
+      // including the chimney + smoke puffs, so a city still renders
+      // if the asset file fails to load.
       tag(box3(grp, 0.92 * q * TS, h * 0.85, 0.92 * q * TS, bmat('concrete', cols.main), 0, h * 0.425, 0));
       cap(0.92 * q * TS, 0.92 * q * TS, bmat('concrete', cols.main), 0, h * 0.85, 0);
       tag(box3(grp, 0.42 * q * TS, h * 1.05, 0.42 * q * TS, bmat('brick', cols.accent), -0.18 * q * TS, h * 0.525, 0));
