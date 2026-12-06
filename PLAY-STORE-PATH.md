@@ -2,16 +2,16 @@
 
 ## What this package is
 
-The v32 build (stamp 26.12.06 0352hrs) as an installable Progressive Web App. The
+The v33 build (stamp 26.12.06 1415hrs) as an installable Progressive Web App. The
 game file itself is untouched apart from five small PWA additions in this copy:
 a manifest link, a theme colour, a favicon, and service-worker registration.
-Everything else is the delivered v32 standalone, byte for byte.
+Everything else is the delivered v33 standalone, byte for byte.
 
 **Files in this folder**
 
 | File | What it is |
 |---|---|
-| `index.html` | The v32 game + PWA wiring (1,891,616 bytes) |
+| `index.html` | The v33 game + PWA wiring (1,885,769 bytes) |
 | `manifest.webmanifest` | App name, icons, colours, start URL |
 | `sw.js` | Offline cache — the whole game works with no connection after first visit |
 | `icon-192.png`, `icon-512.png` | App icons (royal blue, gold $, skyline) |

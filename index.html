@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script>
-    // PWA: register the offline service worker (v32 build).
+    // PWA: register the offline service worker (v33 build).
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js').catch(function (e) { console.warn('SW registration failed:', e); });
@@ -791,24 +791,28 @@
 [data-help-hidden]{display:none !important;}
 
 /* =========================================================================
-   LAYOUT REVISION v32 (06-Dec-2026) — City map redesign: Graphics / Sun /
-   time slider / Hide UI. See README.md.
+   LAYOUT REVISION v33 (06-Dec-2026) — the v32 lighting system is gone
+   (see js/06-module.js); row 2 (Graphics / Sun / time slider) is
+   deleted, Graphics moves to the header Options menu, Hide UI lives
+   in row 1. See README.md.
    ========================================================================= */
-/* v32: City controls row 2 (Graphics / Sun / time slider / clock). */
-.map-toolbar2 { margin-top: 6px; }
-#timeSlider { width: 110px; min-height: 32px; }
-#clock { font: 700 13px/1 ui-monospace, Menlo, monospace; min-width: 44px; text-align: center; }
-/* v32: Hide UI — collapses the map's on-screen text/buttons so they never
-   block the phone screen. The first toolbar row, the inspector, the Map
-   Tools toggle, the hover tip and the pegman hide; the second row stays
-   as a flex container holding ONLY the Hide UI button (right-aligned),
-   so there is always a way back. In Street View the pegman stays visible
-   (body.sv-active) — it is the phone's only exit (no Esc key). */
-body.ui-hidden .map-toolbar { display: none !important; }
-body.ui-hidden .map-toolbar2 { display: flex !important; justify-content: flex-end; }
-body.ui-hidden .map-toolbar2 > *:not(#hideUiBtn) { display: none !important; }
+/* v33: Hide UI — collapses the map's on-screen text/buttons so they never
+   block the phone screen. Row 1 stays as a flex container holding ONLY
+   the Hide UI button (right-aligned), so there is always a way back;
+   the inspector, the Map Tools toggle, the hover tip and the pegman
+   hide. The bare "Overlay:" text node would survive the > * hide, so
+   the rule also sets font-size: 0 on the toolbar (buttons carry their
+   own explicit font-size, so the button label is unaffected). In
+   Street View the pegman stays visible (body.sv-active) — it is the
+   phone's only exit (no Esc key). */
+body.ui-hidden .map-toolbar { display: flex !important; justify-content: flex-end; font-size: 0; }
+body.ui-hidden .map-toolbar > *:not(#hideUiBtn) { display: none !important; }
 body.ui-hidden #side, body.ui-hidden #toolsToggle, body.ui-hidden #hoverTip, body.ui-hidden #pegman { display: none !important; }
 body.ui-hidden.sv-active #pegman { display: block !important; }
+/* v33: Graphics select inside the header Options menu — a 44px touch
+   target like the other menu items. */
+#hdr #optionsMenu > label.opts-gfx { min-height: 44px; font-size: 14px; display: flex; align-items: center; gap: 6px; padding: 0 4px; }
+#hdr #optionsMenu > label.opts-gfx select { min-height: 44px; font-size: 14px; }
 
 </style>
 </head>
@@ -863,7 +867,7 @@ body.ui-hidden.sv-active #pegman { display: block !important; }
           <span class="more-menu misc-menu" id="miscMenu" hidden>
             <button class="g on" id="mbtn" onclick="toggleMusic()" aria-pressed="true">🔊 Music</button>
             <button class="g" id="sbtn" onclick="toggleSfx()">SFX: on</button>
-            <button class="g" id="dayBtn" onclick="toggleDayNight()">Sun: Moving</button>
+            <button class="g" id="dayBtn" onclick="toggleDayNight()">Day/night cycle: on</button>
             <button class="g" id="trafficBtn">Traffic: on</button>
             <button class="g" id="orbitBtn">Auto-orbit: off</button>
             <button class="g" id="navOptBtn" onclick="navOpt()">Navigation Option</button>
@@ -888,27 +892,6 @@ body.ui-hidden.sv-active #pegman { display: block !important; }
           </span>
         </span>
         <button class="g" id="fpsBtn" onclick="fpsToggle()">FPS: off</button><span id="fpsRead" hidden style="font-size:13px">— fps</span>
-      </div>
-      <div class="row map-toolbar map-toolbar2" id="cityCtrlRow">
-        Graphics:
-        <select id="gfxSel" onchange="setGraphics(this.value);this.blur()" aria-label="Graphics quality">
-          <option value="ultra">Ultra</option>
-          <option value="high" selected>High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-        </select>
-        Sun:
-        <button class="g" id="sunMovingBtn" onclick="setSunMode('moving')" aria-pressed="true">Moving</button>
-        <button class="g" id="sunFixedBtn" onclick="setSunMode('fixed')" aria-pressed="false">Fixed</button>
-        <span id="timeGrp">
-          <button class="g" id="tPlayBtn" onclick="toggleDayPlay()" aria-pressed="true">Pause</button>
-          <input id="timeSlider" type="range" min="0" max="1439" step="1" value="600" aria-label="Time of day, minutes after midnight" oninput="setDayHour(parseInt(this.value,10)||0)">
-          <span id="clock">10:00</span>
-        </span>
-        <span id="lightGrp" hidden>
-          <button class="g" id="lDayBtn" onclick="setFixedDusk(false)" aria-pressed="true">Day</button>
-          <button class="g" id="lDuskBtn" onclick="setFixedDusk(true)" aria-pressed="false">Dusk · Lit Windows</button>
-        </span>
         <button class="g" id="hideUiBtn" onclick="hideUi()" aria-pressed="false" title="Hide or show all on-screen text and controls">Hide UI</button>
       </div>
       <canvas id="cv" width="960" height="680"></canvas>
@@ -2252,10 +2235,12 @@ const mall=new THREE.Group();
 const detailHigh=new THREE.Group(); const detailUltra=new THREE.Group(); mall.add(detailHigh); mall.add(detailUltra);
 let winIdx=0;
 
-// Dusk point lights (plaza + atrium glow) — intensity driven by setDusk()
+// v33 (J1): the plaza + atrium point lights are REMOVED — they were
+// real dynamic lights added in v32, not v31-equivalent (v31 lit
+// windows via emissive only, which stays through the dusk
+// registry). duskLights stays as an empty array so build() keeps
+// its {lamps} shape.
 const duskLights=[];
-for(let i=0;i<6;i++){const p=new THREE.PointLight(0xffb45e,0,55,1.8);p.position.set(-44+i*17,7,53);mall.add(p);duskLights.push(p);}
-const atriumLight=new THREE.PointLight(0xffd9a0,0,70,1.5); atriumLight.position.set(-16,12,36); mall.add(atriumLight); duskLights.push(atriumLight);
 
 // ---- Site dressing that belongs to the mall: plaza + inner-court parking ----
 // (The standalone's ground plane, street and parcel boundary are the host's.)
@@ -2449,7 +2434,8 @@ for(let i=0;i<3;i++){ const px=-42+i*6; mall.add(cyl(0.09,0.09,7,M.chrome,px,24,
      page drives those materials' emissive intensity through the
      dusk registry below). Lamp bulbs (spheres) are skipped — they
      glow through the shared glassWhite material instead. The
-     asset's own plaza/atrium point lights switch with it. */
+     (v33: the asset's own plaza/atrium point lights are removed —
+     the swap is emissive/material only now, as in v31.) */
   function swapDusk(on) {
     windows.forEach(function (w) {
       if (w.geometry && w.geometry.type === 'SphereGeometry') return;
@@ -2458,7 +2444,6 @@ for(let i=0;i<3;i++){ const px=-42+i*6; mall.add(cyl(0.09,0.09,7,M.chrome,px,24,
       w.material = lit === 1 ? glassAmber : lit === 2 ? glassAmber2 :
                    lit === 3 ? glassWhite : lit === 4 ? glassTeal : M.glassDark;
     });
-    duskLights.forEach(function (l) { l.intensity = on ? 28 : 0; });
   }
   /* ---- Graphics quality levels (for the full game's Graphics setting) ----
      build(quality) accepts 'low' | 'medium' | 'high' | 'ultra' (default
@@ -3341,16 +3326,11 @@ CREAssets.hospital = (function () {
       var gUltra = new THREE.Group();  // hidden below Ultra
       B.add(gHigh); B.add(gUltra);
 
-      /* Dusk point lights (lobby / ED / plaza) — driven by setDusk() */
-      var lobbyLight = new THREE.PointLight(0xffd9a0, 0, 70, 1.6);
-      lobbyLight.position.set(0, 8, 24);
-      B.add(lobbyLight);
-      var edLight = new THREE.PointLight(0xffe2c4, 0, 60, 1.7);
-      edLight.position.set(44, 5.5, 33);
-      B.add(edLight);
-      var plazaLight = new THREE.PointLight(0xbfd9ec, 0, 70, 1.7);
-      plazaLight.position.set(0, 7, 52);
-      B.add(plazaLight);
+      /* v33 (J1): the lobby / ED / plaza point lights are REMOVED —
+         they were real dynamic lights added in v32, not
+         v31-equivalent (v31 lit windows via emissive only, which
+         stays through the dusk registry). duskOn survives: the
+         beacon's emissive pulse still reads it. */
       var duskOn = false;
 
       function addBox(w, h, d, mat, x, y, z, parent, ry) {
@@ -3981,10 +3961,7 @@ CREAssets.hospital = (function () {
       beaconMat.emissiveIntensity = (duskOn ? 2.4 : 0.3) + Math.sin(t * 4) * (duskOn ? 0.9 : 0.12);
     }
   function setDuskFn(on) {
-      duskOn = !!on;
-      lobbyLight.intensity = on ? 900 : 0;
-      edLight.intensity = on ? 700 : 0;
-      plazaLight.intensity = on ? 420 : 0;
+      duskOn = !!on; // v33 (J1): the point-light intensities are gone — duskOn only drives the beacon emissive pulse now (tickFn)
     }
   return {
     id: "hospital",
@@ -3994,7 +3971,7 @@ CREAssets.hospital = (function () {
     ground: "civic",
     footprint: { w: 117.4, d: 82.4, h: 50 },
     singleton: true,
-    build: function (quality) { applyQuality(quality); return { group: B, animated: [{ update: function (dt, t) { tickFn(t, dt); } }], dusk: DUSK, lamps: [lobbyLight, edLight, plazaLight], windows: [], setDusk: setDuskFn }; },
+    build: function (quality) { applyQuality(quality); return { group: B, animated: [{ update: function (dt, t) { tickFn(t, dt); } }], dusk: DUSK, lamps: [], windows: [], setDusk: setDuskFn }; },
     dusk: DUSK
   };
 
@@ -8928,7 +8905,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     if (!offerAutosaveResume()) playerNameModal(true);
   }
 
-  /** Builds the randomized 17 x 17 city grid, street blocks, parcel sizes, zoning capacity, and public parks. (v17: was 41 x 29; v32 map-size change: was 25 x 25.) v32: 66 m cells — every block is nine 1x1 parcels except the carved landmark claims (City Hall / hospital / Galleria 2x2, Grand Park 3x3 next to City Hall, Maple Park 2x2) and scattered 1x1 pocket parks; see S.civicLots. */
+  /** Builds the randomized 17 x 17 city grid, street blocks, parcel sizes, zoning capacity, and public parks. (v17: was 41 x 29; v32 map-size change: was 25 x 25.) v32: 66 m cells — every block is nine 1x1 parcels except the carved landmark claims (City Hall / hospital / Galleria 2x2, Grand Park 3x3 next to City Hall, Maple Park 2x2) and scattered 1x1 pocket parks; see S.civicLots. v33 Q3: a SECOND Galleria 2x2 lot (galleria2) — Retail is 2 per city. */
   function genCity() {
     plots.length = 0;
     let PK = 0;
@@ -8961,7 +8938,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     // one of the four central blocks (so a neighbouring block always
     // exists for the Grand Park); the Grand Park takes a whole
     // ADJACENT block (spec: Grand Park once per game, next to City
-    // Hall); Hospital / Galleria / Maple take three other distinct
+    // Hall); Hospital / Galleria (x2) / Maple take four other distinct
     // blocks. A 2x2 claim sits at a random block corner (cx, cy in
     // {0,1}); the City Hall corner must not cover the map-centre
     // tile (8,8), as before (randSrc's coversCentre rule).
@@ -8973,7 +8950,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     const adj = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => [chBlock[0] + dx, chBlock[1] + dy]).filter(([bx, by]) => bx >= 0 && bx <= 3 && by >= 0 && by <= 3);
     const gpBlock = adj[Math.floor(Math.random() * adj.length)];
     const rest = shuffle(blocks.filter(([bx, by]) => !(bx === chBlock[0] && by === chBlock[1]) && !(bx === gpBlock[0] && by === gpBlock[1])));
-    const hospBlock = rest[0], galBlock = rest[1], mapleBlock = rest[2];
+    const hospBlock = rest[0], galBlock = rest[1], mapleBlock = rest[2], galBlock2 = rest[3]; // v33 Q3: Retail is 2 per city — the second Galleria takes a fourth distinct block
     const corner2 = (bx, by) => {
       const opts = [[0, 0], [1, 0], [0, 1], [1, 1]].filter(([cx, cy]) => {
         const x0 = bx * 4 + 1 + cx, y0 = by * 4 + 1 + cy;
@@ -8987,6 +8964,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     take2(chBlock[0], chBlock[1], 'cityhall');
     take2(hospBlock[0], hospBlock[1], 'hospital');
     take2(galBlock[0], galBlock[1], 'galleria');
+    take2(galBlock2[0], galBlock2[1], 'galleria2'); // v33 Q3
     take2(mapleBlock[0], mapleBlock[1], 'maple');
     civicLots.grandpark = [gpBlock[0] * 4 + 1, gpBlock[1] * 4 + 1];
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { const k = K(gpBlock[0] * 4 + 1 + i, gpBlock[1] * 4 + 1 + j); parks[k] = 1; taken[k] = 1; }
@@ -9019,6 +8997,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     add(civicLots.cityhall[0], civicLots.cityhall[1], 2);
     add(civicLots.hospital[0], civicLots.hospital[1], 2);
     add(civicLots.galleria[0], civicLots.galleria[1], 2);
+    add(civicLots.galleria2[0], civicLots.galleria2[1], 2); // v33 Q3
     S.lots = lots; S.occ = occ; S.pu = pu; S.zoningMax = zoningMax; S.parks = parks; S.civicLots = civicLots;
   }
 
@@ -9055,15 +9034,19 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     const take = (k, c, wFn) => pick(c, wFn).forEach(p => chosen.push([k, p]));
     take('Office', 4 + Math.floor(Math.random() * 3), wMid);
     take('Industrial', 1 + Math.floor(Math.random() * 3), wInd);
-    // v32 J1: Hospital / Retail / City Hall sit on the reserved 2x2
-    // lots from genCity (S.civicLots) — exactly one each. One 2x2
-    // Galleria replaces the old 3-5 small retailers and one 2x2
-    // hospital replaces the old 1-2 small ones; jobs scale as
-    // s^2*f*KK, so the totals stay in the same range. (Q1/Q3: the
-    // Industrial count is unchanged — no industrial asset exists yet.)
+    // v33 Q3: Hospital / Retail / City Hall sit on the reserved 2x2
+    // lots from genCity (S.civicLots) — Hospital exactly 1, Retail
+    // exactly 2 (two Galleria 2x2 lots on two distinct blocks), City
+    // Hall exactly 1. One 2x2 Galleria replaces the old 3-5 small
+    // retailers and one 2x2 hospital replaces the old 1-2 small ones;
+    // jobs scale as s^2*f*KK, so with two Gallerias the retail job
+    // total roughly doubles vs v32 — that is the Q3 reading (two
+    // full malls), not two half-malls. (Q1: the Industrial count is
+    // unchanged — no industrial asset exists yet.)
     const cl = S.civicLots || {};
     if (cl.hospital) chosen.push(['Hospital', cl.hospital]);
     if (cl.galleria) chosen.push(['Retail', cl.galleria]);
+    if (cl.galleria2) chosen.push(['Retail', cl.galleria2]); // v33 Q3: second Retail
     if (cl.cityhall) chosen.push(['City Hall', cl.cityhall]);
 
     return chosen.map(([k, p]) => {
@@ -9507,11 +9490,7 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     S.tenders = S.tenders || []; // v30: open/closed tender offers (an open offer cannot exist in a legacy save, so defaults are empty — no save-version bump)
     S.coContrib = S.coContrib || {}; // v31 J6: contributed capital per company (competitors seed $5,000,000 below; 'p' uses S.contributedCapital)
     if (S.livingLevel == null || !LIVING_LEVELS[S.livingLevel]) S.livingLevel = 'comfortable'; // v31 J9: Comfortable is the default for new games and legacy saves
-    if (S.gfxQuality == null || !['ultra', 'high', 'medium', 'low'].includes(S.gfxQuality)) S.gfxQuality = 'high'; // v32 J3: Graphics quality — Ultra/High/Medium/Low; default High (safe for non-S25 phones; the S25 proved Ultra, players can raise it). Controls building detail (asset build(quality)) AND global illumination (pixel ratio, shadow-map size, shadows off at Low).
-    if (S.sunMode == null || !['moving', 'fixed'].includes(S.sunMode)) S.sunMode = 'moving'; // v32 (vii): the sun runs a full day/night cycle by default; 'fixed' is static Day/Dusk lighting with shadows baked once.
-    if (S.sunFixedDusk == null) S.sunFixedDusk = false; // v32: Fixed-mode lighting — false = Day, true = Dusk (lit windows)
-    if (S.dayHour == null) S.dayHour = 10; // v32: time of day in hours (10:00) for the moving sun + time slider; 0-24, wraps
-    if (S.dayPlaying == null) S.dayPlaying = true; // v32: the time slider plays (advances dayHour in real time) unless paused
+    if (S.gfxQuality == null || !['ultra', 'high', 'medium', 'low'].includes(S.gfxQuality)) S.gfxQuality = 'high'; // v32 J3 / v33 Q4: Graphics quality — Ultra/High/Medium/Low; default stays High (safe for non-S25 phones; the S25 proved Ultra, players can raise it in Options). Controls building detail (asset build(quality)), pixel ratio and ground detail — NOT lighting any more (v33 removed the illumination system).
     if (S.stkMacroTgt == null) S.stkMacroTgt = S.stkMacro != null ? S.stkMacro : macroSentDraw(); // v31 J2: macro target seed (legacy saves keep their last daily macro as the first target)
     if (S.tenderSeq == null) S.tenderSeq = 0; // v30: tender-offer id counter
     if (S.aiTenderM == null) S.aiTenderM = -99; // v30 J5: month of the last AI tender launch (at most 1 per month game-wide)
@@ -9679,14 +9658,18 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     if (!S) return;
     initMarket();
   }
-  // v32: backward-compatible defaults for v31 (v8) saves — the
-  // Graphics quality (S.gfxQuality = 'high'), sun mode (S.sunMode =
-  // 'moving'), Fixed-mode Dusk flag, time of day (S.dayHour = 10)
-  // and time playing flag are seeded by initMarket(). The city
-  // itself (S.lots / S.parks / S.src) is NOT rebuilt for a legacy
-  // save — its 2x2/3x3 lots and buildings render through the legacy
-  // procedural fallback (v32 J6). Save format stays v8 — no version bump.
-  function ensureV32Defaults() {
+  // v33: backward-compatible defaults for v32 (v8) saves — the
+  // Graphics quality (S.gfxQuality = 'high') is seeded by
+  // initMarket(). The v32 sun state (the sun-mode / fixed-dusk /
+  // time-of-day / time-playing fields) is NOT seeded any more — the
+  // lighting system it drove is gone, and any such fields in a
+  // loaded save sit inert (J7). The city itself (S.lots / S.parks /
+  // NOT rebuilt for a legacy save — its 2x2/3x3 lots and buildings
+  // render through the legacy procedural fallback (v32 J6). A v32
+  // save with one Galleria stays one Galleria (the second Retail
+  // lot is only carved by a fresh genCity). Save format stays v8 —
+  // no version bump.
+  function ensureV33Defaults() {
     if (!S) return;
     initMarket();
   }
@@ -13748,7 +13731,7 @@ function monthly() {
     ensureV27Defaults(); // v27: v26 (v8) saves get the edited-ticker overrides map S.tickers (seeded by initMarket()). Save format stays v8 — no version bump.
     ensureV29Defaults(); // v29: v28 (v8) saves get the GP money pool ($50,000,000), earnings-release + analyst state and special-dividend cooldowns (seeded by initMarket()). Save format stays v8 — no version bump.
     ensureV30Defaults(); // v30: v29 (v8) saves get the tender-offer state (S.tenders = [], S.tenderSeq, S.aiTenderM, S.aiTenderCd — seeded by initMarket(); an open offer cannot exist in a legacy save). Save format stays v8 — no version bump.
-    ensureV32Defaults(); // v32: v31 (v8) saves get the Graphics quality, sun mode, Fixed-mode Dusk flag, time of day and time-playing flag (seeded by initMarket()). Save format stays v8 — no version bump.
+    ensureV33Defaults(); // v33: v32 (v8) saves get the Graphics quality default (seeded by initMarket(); the v32 sun state is left inert — see ensureV33Defaults). Save format stays v8 — no version bump.
     S.land = S.land || {};
     S.liens = S.liens || {};
     S.plName = S.plName || 'You'; S.coName = S.coName || '';
@@ -13836,11 +13819,17 @@ function monthly() {
      day/night cycle with lit windows and headlights.
      v32: 66 m cells with plug-and-play asset buildings (CREAssets.*),
      a Graphics quality setting (Ultra/High/Medium/Low) driving building
-     detail AND global illumination, a moving sun + moon + stars with
-     high-contrast lighting and shadows at Medium and up, type-matched
-     parcel ground, a time slider + clock, and Hide UI. The legacy
+     detail, type-matched parcel ground, and Hide UI. The legacy
      procedural buildings survive as drawBLegacy/drawSrcLegacy — the
      fallback whenever an asset is missing or its build() throws.
+     v33: the v32 global-illumination / light / shadow system is
+     REMOVED at every quality (it re-rendered a +/-816 m shadow map
+     every frame — the lag source) and v31-equivalent lighting is
+     restored (hemi 0.55, sun 1.15, ambient 0.12, 90 s sine NIGHT,
+     NoToneMapping, shadows off always). The sun/moon discs, star
+     dome and clouds stay as background visuals, re-driven from the
+     restored v31 NIGHT; the Graphics setting still controls building
+     detail, pixel ratio and ground detail.
      Pointer model (v15): two navigation modes — True 3D Navigation
      (default, left-drag pans reversed — the map moves opposite the
      drag, exactly as in Enhanced 2.5D — right-drag orbits like
@@ -13924,16 +13913,17 @@ function monthly() {
   // World scale: one map tile = TS world units; building heights are the
   // 2D bh() values scaled by HS so towers read tall against the footprint.
   const TS = 66, HS = 0.42; // v32 (i): 1 unit = 1 metre — a 1x1 parcel is a 66 m cell (2x2 = 132 m, 3x3 = 198 m, streets 24 m). HS is unchanged: bh()*HS was already metre-ish (a 10-storey building ~24 m tall)
-  // v32 (vi): Graphics quality table (the mockup's table) — pixel
-  // ratio and shadow-map size per quality; shadows off at Low.
+  // v33: Graphics quality table — pixel ratio ONLY now (the v32
+  // shadow-map sizes are gone: shadows are off at EVERY quality).
+  // Pixel ratios stay the mockup's (2/1.5/1.25/1); LOW (software GL)
+  // still caps pixel ratio at 1 (see applyGraphicsQuality).
   const GFX_Q = {
-    ultra: { pr: 2, shadow: 2048 },
-    high: { pr: 1.5, shadow: 1024 },
-    medium: { pr: 1.25, shadow: 512 },
+    ultra: { pr: 2, shadow: 0 },
+    high: { pr: 1.5, shadow: 0 },
+    medium: { pr: 1.25, shadow: 0 },
     low: { pr: 1, shadow: 0 }
   };
   const gfxQuality = () => (S && S.gfxQuality) || 'high';
-  const gfxHasShadows = () => !LOW && ((GFX_Q[gfxQuality()] || GFX_Q.high).shadow > 0);
   const gfxHasGroundDetail = () => gfxQuality() === 'high' || gfxQuality() === 'ultra'; // v32 J11
   const wX = x => (x - CX) * TS, wZ = y => (y - CY) * TS;
 
@@ -13988,10 +13978,11 @@ function monthly() {
   // park blocks rendered by assets (the buildCity tree pass +
   // procedural park loop skip those blocks). Cleared in disposeCity().
   let duskEntries = [], animTicks = [], duskSetters = [], parkAssetBlocks = new Set();
-  // v32: sky — sun/moon direction vectors + display visibility,
-  // written by updateLights() and consumed by anchorSkyDiscs().
-  // Created in initGL (THREE must exist); null until then.
-  let _sunDir = null, _moonDir = null, dispSunDir = null, dispMoonDir = null, dispSunVis = 0, dispMoonVis = 0;
+  // v33: sky — sun/moon display direction + visibility, written by
+  // updateLights() from the fixed v31 sun direction and consumed by
+  // anchorSkyDiscs(). Created in initGL (THREE must exist); null
+  // until then. (The v32 moving-sun vectors are gone.)
+  let dispSunDir = null, dispMoonDir = null, dispSunVis = 0, dispMoonVis = 0;
   let _cA = null, _cB = null; // v32: temp colours for sky/dusk lerps (no per-frame allocation)
   let cloudMat = null; // v13: hoisted from buildCity so draw() can fade clouds at high tilt.
   let hoverBox = null, selBox = null;
@@ -14144,7 +14135,6 @@ function monthly() {
     sp.scale.set(scale, scale, 1); R3.scene.add(sp); return sp;
   }
   function createSky() {
-    _sunDir = new THREE.Vector3(0, 1, 0); _moonDir = new THREE.Vector3(0, -1, 0);
     dispSunDir = new THREE.Vector3(0, 1, 0); dispMoonDir = new THREE.Vector3(0, -1, 0);
     _cA = new THREE.Color(); _cB = new THREE.Color();
     R3.sunGlow = skySprite(glowSprite('rgba(255,214,120,0.85)', 'rgba(255,214,120,0)'), 620);
@@ -14176,37 +14166,33 @@ function monthly() {
       let ver = null;
       try { ver = gl.getParameter(gl.VERSION); } catch (e) { return false; }
       if (typeof ver !== 'string' || !ver) return false;
-      // v32: software GL (SwiftShader / llvmpipe) is capped by the
-      // Graphics quality table — pixel ratio 1, shadows off, fewer
-      // cars (see carLoop) — whatever quality the player picks.
+      // v33: software GL (SwiftShader / llvmpipe) is capped to
+      // pixel ratio 1 (see applyGraphicsQuality) and fewer cars
+      // (see carLoop) — whatever quality the player picks. Shadows
+      // are off at every quality now, so there is nothing to cap.
       try {
         const dbg = gl.getExtension('WEBGL_debug_renderer_info');
         const rn = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
         LOW = /swiftshader|llvmpipe|software|basic render|microsoft basic/i.test(rn);
       } catch (e) { LOW = false; }
       renderer.setSize(960, 680, false);
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.enabled = false; // v33: SHADOWS OFF AT EVERY QUALITY — the v32 shadow system (a +/-816 m shadow map re-rendered every frame) is the lag source
       renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping; // v32 (vii): the mockup's filmic grade — the contrast lives in the light rig, so it holds at every quality
-      renderer.toneMappingExposure = 1.12;
+      // v33: tone mapping back to the default (NoToneMapping, exposure
+      // 1.0) — the v32 filmic tone-mapping + exposure 1.12 lines are
+      // deleted, not just zeroed.
       const scene = new THREE.Scene();
       scene.background = new THREE.Color('#a8c6de');
-      scene.fog = new THREE.Fog(0xa8c6de, 2468, 5834); // v32 map-size change: 3630/8580 x 17/25 — the city is 1122 m across now (was 1650 m)
-      const camera = new THREE.PerspectiveCamera(48, 960 / 680, 1, 8000); // v32: far 8000 — the star dome sits at r 2600
-      const hemi = new THREE.HemisphereLight(0xbfd9ff, 0x3a5f43, 0.45); // v32 J4: deliberately weak fill (was 0.55) — sunlit faces run bright, shadowed faces fall deep
+      scene.fog = new THREE.Fog(0xa8c6de, 2469, 5835); // v33: v31's 550/1300 scaled by city extent — v31 city 25 tiles x 10 m = 250 m, v33 city 17 x 66 m = 1122 m, ratio 4.488: 550 x 4.488 = 2468.4, 1300 x 4.488 = 5834.4, rounded UP to whole metres
+      const camera = new THREE.PerspectiveCamera(48, 960 / 680, 1, 8000); // v32: far 8000 — the star dome sits at r 2600 (kept; v31's 2000 would clip it)
+      const hemi = new THREE.HemisphereLight(0xbfd9ff, 0x3a5f43, 0.55); // v33: v31 value restored (v32 cut it to 0.45)
       scene.add(hemi);
-      const sun = new THREE.DirectionalLight(0xffd9a0, 3.4); // v32 J4: strong key sun (was 1.15; the mockup runs 3.1, the spec asks for even bigger contrast)
-      sun.castShadow = true;
-      sun.shadow.camera.left = -816; sun.shadow.camera.right = 816; // v32 map-size change: +/-1200 x 17/25 — the shadow frustum must cover the 1122 m city (half-diagonal 793 m)
-      sun.shadow.camera.top = 816; sun.shadow.camera.bottom = -816;
-      sun.shadow.camera.near = 100; sun.shadow.camera.far = 5000;
-      sun.shadow.bias = -0.0004;
+      const sun = new THREE.DirectionalLight(0xffd9a0, 1.15); // v33: v31 value restored (v32 raised it to 3.4)
+      sun.castShadow = false;
       scene.add(sun); scene.add(sun.target);
-      const fill = new THREE.DirectionalLight(0xdceef7, 0.18); // v32: the mockup's weak fill from the opposite side (no shadows) — 0.05 at night, driven in updateLights
-      fill.position.set(-300, 400, -200); scene.add(fill);
-      const amb = new THREE.AmbientLight(0xffffff, 0.06); // v32: cut from 0.12 — ambient is the enemy of contrast
+      const amb = new THREE.AmbientLight(0xffffff, 0.12); // v33: v31 value restored (v32 cut it to 0.06)
       scene.add(amb);
-      R3 = { renderer, scene, camera, sun, hemi, amb, fill };
+      R3 = { renderer, scene, camera, sun, hemi, amb };
       createSky(); // v32: sun/moon discs + star dome (live on R3.scene, not cityGroup)
       applyGraphicsQuality(); // v32 (vi): pixel ratio + shadow-map size/enabled from the Graphics setting (LOW caps both)
       raycaster = new THREE.Raycaster();
@@ -14337,32 +14323,13 @@ function monthly() {
     cam.userData.target = [twx, twz];
   }
 
-  // v32 (vii): the moving-sun sky table (the mockup's skyStops —
-  // hemi kept low, exposure up: the contrast grade).
-  const SKY_STOPS = [
-    [0.0, 0x0b1420, 0.09, 0.94], [5.0, 0x0e1a2a, 0.10, 0.94], [6.5, 0x8a6a72, 0.18, 1.0],
-    [7.5, 0xb8c8d4, 0.33, 1.06], [10.0, 0xbfd4de, 0.52, 1.14], [16.0, 0xbcd2e0, 0.5, 1.14],
-    [17.5, 0xd9b48c, 0.36, 1.06], [18.75, 0x8a5a68, 0.2, 1.0], [19.5, 0x1c2733, 0.11, 0.96],
-    [21.0, 0x0b1420, 0.09, 0.94], [24.0, 0x0b1420, 0.09, 0.94]
-  ];
-  function smooth(a, b, x) { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
-  function skyAt(h) {
-    for (let i = 0; i < SKY_STOPS.length - 1; i++) {
-      const a = SKY_STOPS[i], b = SKY_STOPS[i + 1];
-      if (h >= a[0] && h <= b[0]) {
-        const k = (h - a[0]) / Math.max(0.0001, b[0] - a[0]);
-        _cA.setHex(a[1]); _cB.setHex(b[1]); _cA.lerp(_cB, k);
-        return { color: _cA.getHex(), hemi: a[2] + (b[2] - a[2]) * k, exp: a[3] + (b[3] - a[3]) * k };
-      }
-    }
-    return { color: 0xbfd4de, hemi: 0.5, exp: 1.14 };
-  }
   // v32: drive every placed asset's dusk registry by the lit factor
   // f (0 full day, 1 full night-lit). Entries are {m|material,
   // i|emissiveIntensity, e?, c?, o?} — the mockup's own mechanism;
   // day state was captured at placement (registerDusk, chunk 3).
-  // A setDusk() callback (Galleria / hospital point lights) fires
-  // once when the lit factor crosses 0.5, as in the mockup.
+  // A setDusk() callback (v33: the Galleria window-material swap /
+  // the hospital beacon flag — their point lights are removed)
+  // fires once when the lit factor crosses 0.5, as in the mockup.
   let lastDuskBool = null;
   function applyLit(f) {
     duskEntries.forEach(rec => {
@@ -14398,76 +14365,34 @@ function monthly() {
     place(R3.sunGlow, dispSunDir, dispSunVis * 0.9);
     place(R3.moonGlow, dispMoonDir, dispMoonVis * 0.8);
   }
+  // v33: v31 lighting restored — the v32 moving-sun / high-contrast
+  // rig (the sky table, sun/moon handover, fill light, ACES, shadows) is
+  // gone. NIGHT is the 90 s sine computed in draw(). The asset dusk
+  // registry (applyLit — emissive lerp, no point lights since v33)
+  // and the sky visuals (sun/moon discs, stars) still follow NIGHT.
   function updateLights() {
     if (!R3) return;
-    // v32 (vii): the sun is a full cycle now, not a 90 s sine. Moving
-    // mode derives everything from S.dayHour (the time slider);
-    // Fixed mode is static Day / Dusk. NIGHT is the lit factor
-    // (0 full day, 1 full night-lit) and drives the asset dusk
-    // registry via applyLit().
-    const moving = !S || (S.sunMode || 'moving') === 'moving';
-    const dayHour = (S && S.dayHour != null ? S.dayHour : 10) % 24;
-    const fixedDusk = !!(S && S.sunFixedDusk);
-    DAYNIGHT = moving; // v32 J9: kept in sync — the old day/night toggle is now the Sun Moving/Fixed switch
-    let f;
-    if (moving) {
-      const phi = Math.PI * (dayHour - 6) / 12; // 0 at 06:00, PI at 18:00
-      const sh = Math.sin(phi); // sun height: + day, - night
-      _sunDir.set(-Math.cos(phi), sh, 0.38).normalize();
-      _moonDir.set(Math.cos(phi), -sh, -0.3).normalize();
-      const sky = skyAt(dayHour);
-      R3.scene.background.set(sky.color); R3.scene.fog.color.set(sky.color);
-      R3.hemi.intensity = sky.hemi * 0.87; // v32 J4: hemi deliberately weak (day 0.45, not the mockup's 0.52)
-      R3.hemi.color.set(0xdceef7); R3.hemi.groundColor.set(0x8a7f6a);
-      R3.renderer.toneMappingExposure = sky.exp;
-      // One directional light serves as sun by day and moon by night;
-      // the handover happens deep in twilight (sh < -0.14) where both
-      // are dim, and the light is clamped just above the horizon so
-      // twilight never uplights the city.
-      const sunActive = sh > -0.14;
-      const ldir = sunActive ? _sunDir : _moonDir;
-      R3.sun.position.copy(ldir).multiplyScalar(2200);
-      if (R3.sun.position.y < 110) R3.sun.position.y = 110;
-      if (sunActive) {
-        _cA.setHex(0xffb37a); _cB.setHex(0xfff2dd);
-        R3.sun.color.copy(_cA.lerp(_cB, smooth(0.02, 0.45, sh))); // warm at dawn/dusk -> white at noon
-        R3.sun.intensity = 0.35 + 3.05 * Math.pow(Math.max(0, sh), 0.4); // v32 J4: noon 3.4, above the mockup's 3.1
-      } else {
-        R3.sun.color.set(0xa8c4e8);
-        R3.sun.intensity = 0.45;
-      }
-      R3.fill.intensity = 0.05 + 0.13 * Math.max(0, sh);
-      dispSunDir.copy(_sunDir); dispSunVis = cl((sh + 0.18) / 0.2, 0, 1);
-      dispMoonDir.copy(_moonDir); dispMoonVis = cl((0.12 - sh) / 0.2, 0, 1);
-      if (cloudMat) { // clouds: white by day, warm at golden hours, dark at night
-        const dayF = smooth(-0.05, 0.35, sh);
-        _cA.setHex(0x232f3d); _cB.setHex(0xffffff); _cA.lerp(_cB, dayF);
-        if (sh > 0 && sh < 0.35) { _cB.setHex(0xf2b98a); _cA.lerp(_cB, (0.35 - sh) / 0.35 * 0.45); }
-        cloudMat.color.copy(_cA);
-      }
-      f = 1 - smooth(-0.06, 0.28, sh); // windows light as the sun fails
-    } else {
-      // Fixed mode: static Day / Dusk (the mockup's applyFixed values, with the v32 contrast grade).
-      R3.scene.background.set(fixedDusk ? 0x1c2733 : 0xbfd4de);
-      R3.scene.fog.color.set(fixedDusk ? 0x1c2733 : 0xbfd4de);
-      R3.hemi.intensity = fixedDusk ? 0.18 : 0.45; R3.hemi.color.set(0xdceef7); R3.hemi.groundColor.set(0x8a7f6a);
-      R3.sun.intensity = fixedDusk ? 0.7 : 3.4; R3.sun.color.set(fixedDusk ? 0xffb37a : 0xfff2dd);
-      R3.sun.position.set(fixedDusk ? -1500 : 1300, fixedDusk ? 450 : 1750, fixedDusk ? 600 : 700);
-      R3.fill.intensity = fixedDusk ? 0.05 : 0.18;
-      R3.renderer.toneMappingExposure = fixedDusk ? 0.98 : 1.12;
-      dispSunDir.copy(R3.sun.position).normalize(); dispSunVis = 1;
-      dispMoonDir.set(0.55, 0.62, -0.45).normalize(); dispMoonVis = fixedDusk ? 0.95 : 0;
-      if (cloudMat) cloudMat.color.set(fixedDusk ? 0x5a5f6e : 0xffffff);
-      f = fixedDusk ? 1 : 0;
-    }
-    NIGHT = f;
+    const dayBg = new THREE.Color('#a8c6de'), nightBg = new THREE.Color('#0b1026');
+    R3.scene.background.lerpColors(dayBg, nightBg, NIGHT);
+    R3.scene.fog.color.copy(R3.scene.background);
+    R3.sun.intensity = 1.15 - NIGHT * 1.0;
+    R3.sun.color.setHex(NIGHT > 0.5 ? 0x8fa0cc : 0xffd9a0);
+    R3.hemi.intensity = 0.55 - NIGHT * 0.37;
+    R3.amb.intensity = 0.12 + NIGHT * 0.06;
     const t = R3.camera.userData.target || [0, 0];
-    R3.sun.target.position.set(t[0], 0, t[1]); // the shadow frustum follows the view
-    R3.amb.intensity = 0.06 - f * 0.03;
+    R3.sun.position.set(t[0] + 190, 260, t[1] + 130);
+    R3.sun.target.position.set(t[0], 0, t[1]);
     windowMats.forEach(m => { m.emissiveIntensity = 0.12 + NIGHT * 1.5; });
     lampMats.forEach(m => { m.emissiveIntensity = 0.25 + NIGHT * 2.2; });
     headMats.forEach(m => { m.emissiveIntensity = NIGHT > 0.15 ? 2.5 : 0.15; });
-    applyLit(NIGHT); // v32: asset dusk registries + setDusk() callbacks
+    applyLit(NIGHT); // v33: kept from v32 — asset dusk registries (emissive lerp) still follow NIGHT; setDusk() callbacks are the Galleria window swap / hospital beacon flag (their point lights are removed)
+    // v33: sky discs re-driven from the fixed v31 sun direction —
+    // the sun disc hangs by day, the moon disc opposite it once
+    // NIGHT passes 0.5. Neither depends on the removed sun cycle.
+    if (dispSunDir && dispMoonDir) {
+      dispSunDir.set(190, 260, 130).normalize(); dispSunVis = 1 - NIGHT;
+      dispMoonDir.copy(dispSunDir).negate(); dispMoonVis = NIGHT > 0.5 ? 1 : 0;
+    }
     if (R3.starMat) R3.starMat.opacity = NIGHT * cl((1.45 - V.tilt) / 0.55, 0, 1); // v32: stars fade as the camera goes top-down — visible when panning at an angle, not from directly overhead
   }
 
@@ -14603,7 +14528,7 @@ function monthly() {
   // an open item, but the only animated singletons are Galleria and
   // City Hall, both once-per-game). Returns false when the asset
   // cannot be placed (the caller falls back to the legacy renderer).
-  function placeBuildingAsset(asset, wx, wz, tile) {
+  function placeBuildingAsset(asset, wx, wz, tile, rotY) {
     if (typeof CREAssets === 'undefined' || !CREAssets) return false;
     let res;
     try { res = asset.build(gfxQuality()); } catch (e) { return false; }
@@ -14611,7 +14536,8 @@ function monthly() {
     let grp = res.group;
     if (grp.parent) grp = grp.clone(true);
     grp.position.set(wx, 0, wz);
-    grp.traverse(o => { if (o.isMesh) { o.castShadow = gfxHasShadows(); o.receiveShadow = true; } });
+    if (rotY !== undefined) grp.rotation.y = rotY; // v33 Q5: City Hall faces the Grand Park (see cityHallRotY) — set even when 0: the singleton group is shared across new games in one page session, so a stale rotation from the previous city must not survive
+    grp.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } }); // v33: shadows off at every quality — castShadow is inert now (shadowMap disabled); set explicitly so no mesh ever casts
     // v32 J12: one invisible hit-proxy box (footprint x asset height)
     // so picking stays one mesh per building, not one per asset mesh.
     const fw = (asset.footprint && asset.footprint.w) || 40, fd = (asset.footprint && asset.footprint.d) || 30, fh = (asset.footprint && asset.footprint.h) || 30;
@@ -14639,6 +14565,22 @@ function monthly() {
     if (st <= 4) return yb < 1990 ? (CREAssets.brownstone || null) : (CREAssets.willow || null);
     if (st <= 9) return CREAssets.midrise || null;
     return CREAssets.glass || null;
+  }
+  // v33 Q5 (J3): City Hall's courtyard must face the Grand Park
+  // with no other parcel in between. The park is already a whole
+  // block orthogonally adjacent to the City Hall block (genCity
+  // picks an orthogonal neighbour), so the facing is the BLOCK
+  // direction: rotation.y = atan2(dx, dy) turns the asset's +z
+  // front (portico / grand steps, cityhall.js:128-133) onto the
+  // park block — +z tile direction (dy +1) -> 0, -z (dy -1) -> PI,
+  // +x (dx +1) -> PI/2, -x (dx -1) -> -PI/2. The 2x2 claim's random
+  // corner inside its block never changes the dominant direction.
+  function cityHallRotY() {
+    const cl = S.civicLots || {};
+    if (!cl.cityhall || !cl.grandpark) return 0;
+    const cbx = Math.floor((cl.cityhall[0] - 1) / 4), cby = Math.floor((cl.cityhall[1] - 1) / 4);
+    const gbx = Math.floor((cl.grandpark[0] - 1) / 4), gby = Math.floor((cl.grandpark[1] - 1) / 4);
+    return Math.atan2(gbx - cbx, gby - cby);
   }
   // v32 (ii): the landmark asset for a demand generator on a fitting
   // lot. Industrial has no asset yet (Q1) and any wrong-size
@@ -14681,7 +14623,7 @@ function monthly() {
     if (!res || !res.group) return false;
     const grp = res.group;
     grp.position.set(wx, 0, wz);
-    grp.traverse(o => { if (o.isMesh) { o.castShadow = gfxHasShadows(); o.receiveShadow = true; } });
+    grp.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } }); // v33: shadows off at every quality — castShadow is inert now (shadowMap disabled); set explicitly so no mesh ever casts
     cityGroup.add(grp);
     registerAssetResult(res);
     const bk = Math.floor((tiles[0][0] - 1) / 4) + ',' + Math.floor((tiles[0][1] - 1) / 4);
@@ -15356,11 +15298,10 @@ function monthly() {
     const frameMat = new THREE.MeshStandardMaterial({ color: 0xb9b4a8, roughness: 0.95 });
     for (let f = 0; f <= floorsShown; f++) {
       const slab = box3(grp, sc, 0.5, sc, frameMat, 0, f * floorH + 0.25, 0);
-      slab.castShadow = true; slab.receiveShadow = true;
+      slab.receiveShadow = true; // v33: castShadow stripped (shadows off)
     }
     [-0.46, 0, 0.46].forEach(fx => { [-0.46, 0, 0.46].forEach(fz => {
-      const col = box3(grp, 0.8, hShown, 0.8, frameMat, fx * sc, hShown / 2, fz * sc);
-      col.castShadow = true;
+      const col = box3(grp, 0.8, hShown, 0.8, frameMat, fx * sc, hShown / 2, fz * sc); // v33: castShadow stripped (shadows off)
     }); });
     const net = new THREE.Mesh(
       new THREE.PlaneGeometry(sc, hShown),
@@ -15372,13 +15313,13 @@ function monthly() {
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x3c4147, roughness: 0.7, metalness: 0.3 });
     box3(crane, 4, 1, 4, frameMat, 0, 0.5, 0);
     const mastH = hShown + 17;
-    const mast = box3(crane, 1.1, mastH, 1.1, craneMat, 0, 1 + mastH / 2, 0); mast.castShadow = true;
+    const mast = box3(crane, 1.1, mastH, 1.1, craneMat, 0, 1 + mastH / 2, 0); // v33: castShadow stripped (shadows off)
     const jib = new THREE.Group(); jib.position.y = 1 + mastH;
-    const jibMesh = box3(jib, 30, 0.9, 0.9, craneMat, -6, 0, 0); jibMesh.castShadow = true;
+    const jibMesh = box3(jib, 30, 0.9, 0.9, craneMat, -6, 0, 0); // v33: castShadow stripped (shadows off)
     box3(jib, 3, 2.2, 2, darkMat, 10.5, -0.8, 0);
     box3(jib, 0.07, 11, 0.07, darkMat, -17, -5.5, 0);
     box3(jib, 1.6, 1.1, 1.6, darkMat, -17, -11.4, 0);
-    const load = box3(jib, 5, 0.4, 3, frameMat, -17, -12.2, 0); load.castShadow = true;
+    const load = box3(jib, 5, 0.4, 3, frameMat, -17, -12.2, 0); // v33: castShadow stripped (shadows off)
     crane.add(jib); grp.add(crane);
     const craneRec = { crane, jib, sp: 0.12 + hs(b.x, b.y, 31) * 0.2 };
     cranes.push(craneRec);
@@ -15520,7 +15461,7 @@ function monthly() {
     g.add(grp);
     const addMass = (w, h, d, mat, px, py, pz) => {
       const m = box3(grp, w, h, d, mat, px, py, pz);
-      m.castShadow = true; m.userData.tile = [b.x, b.y]; pickMeshes.push(m);
+      m.userData.tile = [b.x, b.y]; pickMeshes.push(m); // v33: castShadow stripped (shadows off)
       // v17 A(i): no windows on any roof. box3() puts one material on
       // all six faces of the unit BoxGeometry, and BoxGeometry maps the
       // full facade texture onto every face — so a facade-textured mass
@@ -15916,7 +15857,7 @@ function monthly() {
     if (asset) {
       const x = o.x + (o.s - 1) / 2, y = o.y + (o.s - 1) / 2;
       let placed = false;
-      try { placed = placeBuildingAsset(asset, wX(x), wZ(y), [o.x, o.y]); } catch (e) { placed = false; }
+      try { placed = placeBuildingAsset(asset, wX(x), wZ(y), [o.x, o.y], o.k === 'City Hall' ? cityHallRotY() : 0); } catch (e) { placed = false; }
       if (placed) {
         const meta = GEN_META[o.k] || GEN_META.Office;
         const topH = (asset.footprint && asset.footprint.h) || 30;
@@ -15937,7 +15878,7 @@ function monthly() {
     grp.position.set(wx, 0, wz);
     grp.userData.tile = [o.x, o.y];
     g.add(grp);
-    const tag = m => { m.castShadow = true; m.userData.tile = [o.x, o.y]; pickMeshes.push(m); return m; };
+    const tag = m => { m.userData.tile = [o.x, o.y]; pickMeshes.push(m); return m; }; // v33: castShadow stripped (shadows off)
     // v17 A(i): plain roof caps (see drawB's addMass) — the landmark
     // masses are facade-textured boxes too, so their top faces showed
     // windows from above. cap() takes the mass's width/depth/material
@@ -16067,7 +16008,7 @@ function monthly() {
   function draw() {
     if (!S) return;
     syncZoomBtn();
-    // v32: NIGHT is computed in updateLights() from the sun cycle now (the 90 s sine is gone).
+    NIGHT = DAYNIGHT ? Math.min(1, Math.max(0, -Math.sin(performance.now() / 90000 * 2 * Math.PI) * 1.3)) : 0; // v33: v31 90 s sine restored (the v32 sun cycle is gone)
     if (!initGL()) return;
     resizeRenderer(); // v20 A: the buffer follows the container on every frame (no-op unless the size changed)
     const sig = buildSig();
@@ -16088,7 +16029,6 @@ function monthly() {
       clouds.forEach(c => { c.g.visible = cloudVis; });
     }
     updateLights();
-    syncCityCtrls(); // v32: clock / slider / Sun buttons follow S (guarded by a signature, so this is cheap per frame)
     updateMarkers();
     updateHoverSel();
     R3.renderer.render(R3.scene, R3.camera);
@@ -16110,7 +16050,6 @@ function monthly() {
   function carBox(col) {
     const grp = new THREE.Group();
     const body = box3(grp, 3.4, 1.1, 1.7, flatMat(col, 0.35), 0, 0.75, 0);
-    body.castShadow = true;
     box3(grp, 1.8, 0.9, 1.5, flatMat('#1e293b', 0.25), -0.2, 1.7, 0);
     const hlMat = new THREE.MeshStandardMaterial({ color: new THREE.Color('#fef9c3'), emissive: new THREE.Color('#fef08a'), emissiveIntensity: 0.15, roughness: 0.3 });
     headMats.push(hlMat);
@@ -16227,9 +16166,6 @@ function monthly() {
     if (TRAFFIC_ON) CARS.forEach(c => { c.t += c.d * c.sp * dt; const mx = c.ax === 'x' ? W : H; if (c.t > mx - 0.5) c.t = -0.5; else if (c.t < -0.5) c.t = mx - 0.5; });
     syncCarGroups();
     tickAnim(dt, t);
-    // v32: the moving sun advances in real time (240 s per full day)
-    // while time is playing; the slider/clock follow via syncCityCtrls().
-    if (S && (S.sunMode || 'moving') === 'moving' && S.dayPlaying !== false) S.dayHour = (((S.dayHour == null ? 10 : S.dayHour) + dt * 24 / 240) % 24);
     draw();
     if (FPS_ON) { fpsN++; if (!fpsT) fpsT = t; if (t - fpsT >= 500) { const r = $('fpsRead'); if (r) r.textContent = Math.round(fpsN / ((t - fpsT) / 1000)) + ' fps'; fpsN = 0; fpsT = t; } }
   })(0);
@@ -16475,7 +16411,6 @@ function monthly() {
     const aL = mkArm(-P.shoulder / 2), aR = mkArm(P.shoulder / 2);
     svArmL = aL.arm; svArmR = aR.arm; svForeL = aL.fore; svForeR = aR.fore;
     g.scale.setScalar(P.height);
-    g.traverse(o => { if (o.isMesh) o.castShadow = true; });
     g.visible = false;
     R3.scene.add(g);
     svChar = g;
@@ -16677,64 +16612,25 @@ function monthly() {
   // and re-renders. Music / SFX / Traffic keep their existing handlers
   // (toggleMusic in 07-module.js, toggleSfx in 07-module.js, the traffic
   // handler below) — only their buttons moved into the dropdown.
-  // v32 (vi): Graphics quality — applies the quality table to the
-  // renderer (pixel ratio, shadow-map size/enabled) and forces a
-  // city rebuild at the new detail level (buildSig carries it).
+  // v33: Graphics quality now drives building detail (via buildSig
+  // -> asset build(quality)) and pixel ratio ONLY — shadows are off
+  // at EVERY quality (the v32 shadow-map sizing / frustum /
+  // autoUpdate code paths are deleted, not just disabled). LOW
+  // (software GL) still caps pixel ratio at 1, as in v31.
   function applyGraphicsQuality() {
     if (!R3) return;
     const q = GFX_Q[gfxQuality()] || GFX_Q.high;
     R3.renderer.setPixelRatio(LOW ? 1 : Math.min(window.devicePixelRatio || 1, q.pr));
-    const shadowsOn = q.shadow > 0 && !LOW;
-    R3.renderer.shadowMap.enabled = shadowsOn;
-    if (R3.sun) {
-      R3.sun.castShadow = shadowsOn;
-      if (shadowsOn && R3.sun.shadow.mapSize.x !== q.shadow) {
-        R3.sun.shadow.mapSize.set(q.shadow, q.shadow);
-        if (R3.sun.shadow.map) { R3.sun.shadow.map.dispose(); R3.sun.shadow.map = null; }
-      }
-    }
-    R3.renderer.shadowMap.autoUpdate = shadowsOn && (!S || (S.sunMode || 'moving') === 'moving');
-    R3.renderer.shadowMap.needsUpdate = true;
+    R3.renderer.shadowMap.enabled = false;
+    if (R3.sun) R3.sun.castShadow = false;
     lastSig = ''; // force a city rebuild at the new quality
   }
   function setGraphics(q) {
     if (!GFX_Q[q] || !S) return;
     S.gfxQuality = q;
     applyGraphicsQuality();
-    syncCityCtrls(true);
+    const gs = document.querySelector('#gfxSel'); if (gs) gs.value = q; // v33 J6: keep the Options-menu select in sync when setGraphics is called programmatically (the header is built once and updated in place)
     draw();
-  }
-  // v32 (vii): Sun Moving/Fixed. Moving runs the full day/night
-  // cycle (shadows re-render as the sun moves); Fixed bakes static
-  // Day/Dusk lighting once (shadowMap.autoUpdate off).
-  function setSunMode(m) {
-    if (!S || (m !== 'moving' && m !== 'fixed')) return;
-    S.sunMode = m;
-    if (R3) {
-      R3.renderer.shadowMap.autoUpdate = gfxHasShadows() && m === 'moving';
-      R3.renderer.shadowMap.needsUpdate = true;
-    }
-    syncCityCtrls(true);
-    draw();
-  }
-  function setFixedDusk(d) {
-    if (!S) return;
-    S.sunFixedDusk = !!d;
-    if (R3) R3.renderer.shadowMap.needsUpdate = true;
-    syncCityCtrls(true);
-    draw();
-  }
-  // v32: the time slider scrubs the time of day (minutes -> hours).
-  function setDayHour(mins) {
-    if (!S) return;
-    S.dayHour = ((parseInt(mins, 10) || 0) % 1440) / 60;
-    syncCityCtrls(true);
-    draw();
-  }
-  function toggleDayPlay() {
-    if (!S) return;
-    S.dayPlaying = !S.dayPlaying;
-    syncCityCtrls(true);
   }
   // v32: Hide UI — collapses all on-screen text/buttons (toolbar,
   // inspector, pegman, hover tip) so they never block the phone
@@ -16746,34 +16642,11 @@ function monthly() {
     const b = $('hideUiBtn');
     if (b) { b.textContent = hidden ? 'Show UI' : 'Hide UI'; b.setAttribute('aria-pressed', String(hidden)); }
   }
-  // v32: keep the City controls in sync with S — Graphics select, Sun
-  // buttons, Day/Dusk buttons, time group vs light group, play/pause,
-  // clock + slider. Called every frame from draw() but guarded by a
-  // signature, so it only touches the DOM when something changed.
-  let lastCtrlSig = null;
-  function syncCityCtrls(force) {
-    if (!S) return;
-    const mins = Math.floor(((S.dayHour == null ? 10 : S.dayHour) % 24) * 60) % 1440;
-    const sig = (S.gfxQuality || 'high') + '|' + (S.sunMode || 'moving') + '|' + !!S.sunFixedDusk + '|' + (S.dayPlaying !== false) + '|' + mins;
-    if (!force && sig === lastCtrlSig) return;
-    lastCtrlSig = sig;
-    const q = $('gfxSel'); if (q) q.value = S.gfxQuality || 'high';
-    const sm = $('sunMovingBtn'); if (sm) sm.setAttribute('aria-pressed', String((S.sunMode || 'moving') === 'moving'));
-    const sf = $('sunFixedBtn'); if (sf) sf.setAttribute('aria-pressed', String((S.sunMode || 'moving') === 'fixed'));
-    const tg = $('timeGrp'); if (tg) tg.hidden = (S.sunMode || 'moving') !== 'moving'; // v32 fix: toggle the hidden PROPERTY, not style.display — #lightGrp carries a hidden attribute in the HTML, and style.display='' cannot override it
-    const lg = $('lightGrp'); if (lg) lg.hidden = (S.sunMode || 'moving') === 'moving';
-    const ld = $('lDayBtn'); if (ld) ld.setAttribute('aria-pressed', String(!S.sunFixedDusk));
-    const lk = $('lDuskBtn'); if (lk) lk.setAttribute('aria-pressed', String(!!S.sunFixedDusk));
-    const tp = $('tPlayBtn'); if (tp) { tp.textContent = S.dayPlaying !== false ? 'Pause' : 'Play'; tp.setAttribute('aria-pressed', String(S.dayPlaying !== false)); }
-    const ck = $('clock'); if (ck) ck.textContent = String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
-    const sl = $('timeSlider'); if (sl && document.activeElement !== sl) sl.value = String(mins);
-    const db = $('dayBtn'); if (db) db.textContent = 'Sun: ' + ((S.sunMode || 'moving') === 'moving' ? 'Moving' : 'Fixed'); // v32 J9: the Misc Options button mirrors the toolbar Sun control
-  }
-  // v32 J9: the old Day/night-cycle toggle is now the Sun Moving/Fixed
-  // switch (the toolbar Sun buttons beside Graphics do the same thing;
-  // this button stays in Misc Options so no control is removed).
+  // v33: v31 Day/night-cycle toggle restored (the v32 Sun
+  // Moving/Fixed switch is gone with the lighting system).
   function toggleDayNight() {
-    setSunMode((S && (S.sunMode || 'moving') === 'moving') ? 'fixed' : 'moving');
+    DAYNIGHT = !DAYNIGHT;
+    const b = $('dayBtn'); if (b) b.textContent = 'Day/night cycle: ' + (DAYNIGHT ? 'on' : 'off');
     draw();
   }
   // v19 H: Misc Options dropdown wiring (Music / SFX / Day-night /
@@ -17437,6 +17310,7 @@ function monthly() {
         + '<button class="g" onclick="closeOptionsMenu(); loadPick()">Load</button>'
         + '<button class="g" onclick="closeOptionsMenu(); showDebug()">Debug</button>'
         + '<button class="g" onclick="closeOptionsMenu(); startTour(true)">Tutorial</button>' // v22 A: replay the guided tour any time (now inside the Options menu)
+        + '<label class="opts-gfx">Graphics: <select id="gfxSel" onchange="setGraphics(this.value);this.blur()" aria-label="Graphics quality">' + ['ultra', 'high', 'medium', 'low'].map(q => '<option value="' + q + '"' + ((S.gfxQuality || 'high') === q ? ' selected' : '') + '>' + q[0].toUpperCase() + q.slice(1) + '</option>').join('') + '</select></label>' // v33: Graphics quality moved here from the deleted City row 2 (item 3); the select's value is synced on every header render below (J6 — the header is built once and updated in place)
         + '</div></span>'
         + '<span class="mut" id="autosaveLine" style="align-self:center">' + autosaveLineText() + '</span>' // v27: last auto-save time, discreetly next to Save/Load
         + '</div>'
@@ -17450,6 +17324,7 @@ function monthly() {
     [0, 1, 3].forEach((sp, i) => { if (btns[i]) btns[i].classList.toggle('on', speed === sp); }); // v27 D: 10x deleted — the speed buttons are the first three .row > button (the Options button sits inside .opts-wrap, so it is not a direct .row > button and is never in this list)
     const al = hdrEl.querySelector('#autosaveLine');
     if (al) al.textContent = autosaveLineText(); // v27: keep the auto-save line current without rebuilding the header
+    const gs = hdrEl.querySelector('#gfxSel'); if (gs) gs.value = S.gfxQuality || 'high'; // v33 J6: sync the Options-menu Graphics select on every render (the header is built once and updated in place)
     if (bannerEl) bannerEl.textContent = bannerTxt;
   }
 
@@ -18001,10 +17876,8 @@ function monthly() {
   // internally) only while the player needs it. 390x844 / 430x932 are
   // untouched (media query is max-width: 380px).
   function toggleTools() {
-    const rows = document.querySelectorAll('.map-toolbar'); // v32: two toolbar rows now (Overlay row + Graphics/Sun row) — both collapse behind Map Tools
-    const t = rows[0];
+    const t = document.querySelector('.map-toolbar'); // v33: back to the single v31 toolbar (row 2 is deleted)
     const open = t.classList.toggle('tools-open');
-    rows.forEach((r, i) => { if (i > 0) r.classList.toggle('tools-open', open); });
     const b = $('toolsToggle');
     if (b) { b.setAttribute('aria-expanded', String(open)); b.textContent = open ? 'Close Tools \u2715' : 'Map Tools \u2699'; }
   }
