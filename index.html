@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script>
-    // PWA: register the offline service worker (v36 build).
+    // PWA: register the offline service worker (v37 build).
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js').catch(function (e) { console.warn('SW registration failed:', e); });
@@ -7250,6 +7250,7 @@ var pIdx = 0;
 function makePerson(scale, opts) {
   opts = opts || {};
   var g = new THREE.Group();
+  g.userData.isPerson = true; // v37 item 4: people never cast shadows (a static shadow map would freeze a walker's shadow in place) — placeParkAsset clears castShadow on groups tagged this way, after its asset traverse
   var shirt = opts.shirt !== undefined ? shirtMats[opts.shirt % shirtMats.length] : shirtMats[pIdx % shirtMats.length];
   var pants = pantsMats[pIdx % pantsMats.length];
   var skin = skinMats[pIdx % skinMats.length];
@@ -7258,7 +7259,7 @@ function makePerson(scale, opts) {
   function limb(mat, geo, x, y, z) {
     var ms = new THREE.Mesh(geo, mat);
     ms.position.set(x, y, z);
-    ms.castShadow = true;
+    ms.castShadow = false; // v37 item 4: people never cast shadows — a static shadow map would freeze a walker's shadow in place (city pedestrians use this same makePerson; park walkers are cleared again by placeParkAsset after its asset traverse)
     g.add(ms);
     return ms;
   }
@@ -8243,6 +8244,7 @@ var pIdx = 0;
 function makePerson(scale, opts) {
   opts = opts || {};
   var g = new THREE.Group();
+  g.userData.isPerson = true; // v37 item 4: people never cast shadows (a static shadow map would freeze a walker's shadow in place) — placeParkAsset clears castShadow on groups tagged this way, after its asset traverse
   var shirt = opts.shirt !== undefined ? shirtMats[opts.shirt % shirtMats.length] : shirtMats[pIdx % shirtMats.length];
   var pants = pantsMats[pIdx % pantsMats.length];
   var skin = skinMats[pIdx % skinMats.length];
@@ -8251,7 +8253,7 @@ function makePerson(scale, opts) {
   function limb(mat, geo, x, y, z) {
     var ms = new THREE.Mesh(geo, mat);
     ms.position.set(x, y, z);
-    ms.castShadow = true;
+    ms.castShadow = false; // v37 item 4: people never cast shadows — a static shadow map would freeze a walker's shadow in place (city pedestrians use this same makePerson; park walkers are cleared again by placeParkAsset after its asset traverse)
     g.add(ms);
     return ms;
   }
@@ -9246,6 +9248,7 @@ var pIdx = 0;
 function makePerson(scale, opts) {
   opts = opts || {};
   var g = new THREE.Group();
+  g.userData.isPerson = true; // v37 item 4: people never cast shadows (a static shadow map would freeze a walker's shadow in place) — placeParkAsset clears castShadow on groups tagged this way, after its asset traverse
   var shirt = opts.shirt !== undefined ? shirtMats[opts.shirt % shirtMats.length] : shirtMats[pIdx % shirtMats.length];
   var pants = pantsMats[pIdx % pantsMats.length];
   var skin = skinMats[pIdx % skinMats.length];
@@ -9254,7 +9257,7 @@ function makePerson(scale, opts) {
   function limb(mat, geo, x, y, z) {
     var ms = new THREE.Mesh(geo, mat);
     ms.position.set(x, y, z);
-    ms.castShadow = true;
+    ms.castShadow = false; // v37 item 4: people never cast shadows — a static shadow map would freeze a walker's shadow in place (city pedestrians use this same makePerson; park walkers are cleared again by placeParkAsset after its asset traverse)
     g.add(ms);
     return ms;
   }
@@ -16200,6 +16203,18 @@ function monthly() {
      (2/1.5/1.25/1). No PointLights are (re)introduced — the dusk
      path stays emissive-only, as in v33. Whether the shadow system
      lags on Yang's S25 is the open test for this version.
+     v37 item 1: the shadow map is STATIC — renderer.shadowMap.
+     autoUpdate is false, so the 2048 PCF map re-renders only when
+     its content could be stale (city rebuilt, camera target moved
+     more than 10 m, GI toggled back ON, shadow-map size changed —
+     see maybeRefreshShadowMap). Day/night, zoom and camera rotation
+     never trigger a re-render. v37 item 2: the shadow map is 1024
+     at Low quality (2048 at Medium/High/Ultra). v37 item 3: the
+     GI-ON day sun is dimmed 2.6 -> 2.2 (night endpoint still 0.30)
+     — a judgment call on Yang's "too bright during the day" at Low
+     with GI ON; he can ask for it reverted. v37 item 4: people no
+     longer cast shadows (a static map would freeze a walker's
+     shadow in place) — see makePerson in the park assets.
      Pointer model (v15): two navigation modes — True 3D Navigation
      (default, left-drag pans reversed — the map moves opposite the
      drag, exactly as in Enhanced 2.5D — right-drag orbits like
@@ -16296,15 +16311,17 @@ function monthly() {
   // quality (2/1.5/1.25/1, the mockup's), but the BUILDING DESIGNS
   // and the LIGHTING do not: every option renders Building Design
   // vE under the vE lighting (the dense-city-map mockup's rig: hemi
-  // 0.95 / sun 2.6 / fill 0.4, ACES 1.06, one 2048 PCF shadow map —
-  // uniform at every quality; LOW (software GL) still caps pixel
-  // ratio at 1 and disables shadows, as the mockup does for weak
-  // renderers — see applyGraphicsQuality).
+  // 0.95 / sun 2.2 (v37 item 3: dimmed from 2.6 — Yang's "too bright
+  // during the day" at Low with GI ON) / fill 0.4, ACES 1.06, one
+  // PCF shadow map — 2048 at Ultra/High/Medium, 1024 at Low (v37
+  // item 2); LOW (software GL) still caps pixel ratio at 1 and
+  // disables shadows, as the mockup does for weak renderers — see
+  // applyGraphicsQuality).
   const GFX_Q = {
     ultra: { pr: 2, shadow: 2048 },
     high: { pr: 1.5, shadow: 2048 },
     medium: { pr: 1.25, shadow: 2048 },
-    low: { pr: 1, shadow: 2048 }
+    low: { pr: 1, shadow: 1024 }
   };
   const gfxQuality = () => (S && S.gfxQuality) || 'high';
   // v36 item 2: global illumination / shadow system — ON by default
@@ -16372,6 +16389,17 @@ function monthly() {
   // anchorSkyDiscs(). Created in initGL (THREE must exist); null
   // until then. (The v32 moving-sun vectors are gone.)
   let dispSunDir = null, dispMoonDir = null, dispSunVis = 0, dispMoonVis = 0;
+  // v37 item 1: static shadow map — the shadow map re-renders only
+  // when its content could be stale. shadowDirty is set by
+  // buildCity() (city rebuilt) and by applyGraphicsQuality() (the
+  // shadow-map size changed); lastShadowTX/TZ remember the camera
+  // target (world metres, R3.camera.userData.target) at the last
+  // shadow render, so maybeRefreshShadowMap() can re-render when the
+  // target has moved more than SHADOW_MOVE_M. Both start unset so
+  // the first frame after init renders the map once.
+  let shadowDirty = true;
+  let lastShadowTX = null, lastShadowTZ = null;
+  const SHADOW_MOVE_M = 10;
   let _cA = null, _cB = null; // v32: temp colours for sky/dusk lerps (no per-frame allocation)
   let cloudMat = null; // v13: hoisted from buildCity so draw() can fade clouds at high tilt.
   let hoverBox = null, selBox = null;
@@ -16566,12 +16594,23 @@ function monthly() {
         LOW = /swiftshader|llvmpipe|software|basic render|microsoft basic/i.test(rn);
       } catch (e) { LOW = false; }
       renderer.setSize(960, 680, false);
-      // v35 item 2: the vE lighting (mockup rig) — one 2048 PCF shadow
-      // map, auto-updated (the mockup re-renders shadows every frame);
-      // software GL runs shadowless, as the mockup does for softGL.
+      // v35 item 2: the vE lighting (mockup rig) — one PCF shadow map
+      // (2048, 1024 at Low — v37 item 2); software GL runs shadowless,
+      // as the mockup does for softGL. v37 item 1: the map is STATIC
+      // (autoUpdate false) — the mockup re-rendered shadows every
+      // frame, which on a real GPU re-renders the whole city every
+      // frame and is the traced cause of the S25 lag at Low with GI ON
+      // (10 fps vs 30 with GI OFF). maybeRefreshShadowMap() (called
+      // from draw()) re-renders it only when its content could be
+      // stale — city rebuilt, camera target moved > 10 m, GI toggled
+      // back ON, or the map size changed. Day/night never triggers a
+      // re-render: the sun direction is constant (520,700,280) and
+      // only its intensity/color change, which the depth map does not
+      // store. Zoom and camera rotation never trigger one either —
+      // they move neither the target nor the shadow frustum.
       renderer.shadowMap.enabled = !LOW;
       renderer.shadowMap.type = THREE.PCFShadowMap;
-      renderer.shadowMap.autoUpdate = true;
+      renderer.shadowMap.autoUpdate = false;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping; // v35 item 2: the mockup's ACES grade (day exposure 1.06; updateLights drives it at night)
       renderer.toneMappingExposure = 1.06;
@@ -16581,7 +16620,7 @@ function monthly() {
       const camera = new THREE.PerspectiveCamera(48, 960 / 680, 1, 8000); // v32: far 8000 — the star dome sits at r 2600 (kept; v31's 2000 would clip it)
       const hemi = new THREE.HemisphereLight(0xcfe5f5, 0x5c6650, 0.95); // v35 item 2: the mockup's hemisphere (day 0.95; night 0.11 in updateLights)
       scene.add(hemi);
-      const sun = new THREE.DirectionalLight(0xfff2dd, 2.6); // v35 item 2: the mockup's key sun (day 2.6; night 0.30 moonlight in updateLights)
+      const sun = new THREE.DirectionalLight(0xfff2dd, 2.2); // v35 item 2: the mockup's key sun (day 2.6; night 0.30 moonlight in updateLights) — v37 item 3: day 2.6 -> 2.2 (Yang: too bright during the day at Low with GI ON; judgment call, revert on request)
       sun.castShadow = !LOW;
       sun.shadow.mapSize.set(2048, 2048);
       sun.shadow.camera.left = -400; sun.shadow.camera.right = 400; sun.shadow.camera.top = 400; sun.shadow.camera.bottom = -400;
@@ -16773,7 +16812,8 @@ function monthly() {
   }
   // v35 item 2: the vE lighting (mockup rig) driven by the game's
   // 90 s NIGHT sine (draw()). Day endpoints are the mockup's Day
-  // mode (hemi 0.95, sun 2.6, fill 0.4, exposure 1.06, sky 0x9fc3dd);
+  // mode (hemi 0.95, sun 2.2 — v37 item 3: dimmed from 2.6, fill 0.4,
+  // exposure 1.06, sky 0x9fc3dd);
   // night endpoints are the mockup's Night mode (hemi 0.11, moonlight
   // 0.30, fill 0.05, exposure 0.95, sky 0x0d1622 — unlit surfaces fall
   // darker so the lit windows/lamps carry the scene). The sun keeps
@@ -16788,7 +16828,8 @@ function monthly() {
     if (giOn()) {
       // v35 item 2: the vE lighting (mockup rig) driven by the game's
       // 90 s NIGHT sine (draw()). Day endpoints are the mockup's Day
-      // mode (hemi 0.95, sun 2.6, fill 0.4, exposure 1.06, sky 0x9fc3dd);
+      // mode (hemi 0.95, sun 2.2 — v37 item 3: dimmed from 2.6, fill
+      // 0.4, exposure 1.06, sky 0x9fc3dd);
       // night endpoints are the mockup's Night mode (hemi 0.11, moonlight
       // 0.30, fill 0.05, exposure 0.95, sky 0x0d1622 — unlit surfaces fall
       // darker so the lit windows/lamps carry the scene). The sun keeps
@@ -16801,7 +16842,7 @@ function monthly() {
       const dayBg = new THREE.Color('#9fc3dd'), nightBg = new THREE.Color('#0d1622');
       R3.scene.background.lerpColors(dayBg, nightBg, NIGHT);
       R3.scene.fog.color.copy(R3.scene.background);
-      R3.sun.intensity = 2.6 - NIGHT * 2.3;
+      R3.sun.intensity = 2.2 - NIGHT * 1.9; // v37 item 3: day sun 2.6 -> 2.2 (night endpoint still 0.30); judgment call on Yang's "too bright during the day" — revert on request
       R3.sun.color.setHex(NIGHT > 0.5 ? 0x8fb4dd : 0xfff2dd);
       R3.hemi.intensity = 0.95 - NIGHT * 0.84;
       if (R3.amb) R3.amb.intensity = 0; // v36 item 2: no ambient while global illumination is ON (the v35 rig is hemi + sun + fill only)
@@ -17116,6 +17157,14 @@ function monthly() {
     const grp = res.group;
     grp.position.set(wx, 0, wz);
     grp.traverse(o => { if (o.isMesh) { o.castShadow = !LOW; o.receiveShadow = true; } }); // v35 item 2: asset meshes CAST shadows under the vE lighting (the mockup's assets cast; the hit-proxy box is added after this traverse, so it never casts). Legacy procedural meshes keep castShadow off (default) — only asset meshes cast.
+    // v37 item 4: people never cast shadows — a static shadow map
+    // would freeze a walker's shadow in place. makePerson() already
+    // builds its limbs with castShadow false, but the traverse above
+    // just set it on every mesh in the group, so clear it again on
+    // the person groups (tagged userData.isPerson by makePerson).
+    // They keep receiveShadow, so the ground shadow still falls on
+    // them; only their own cast is gone.
+    grp.traverse(o => { if (o.userData && o.userData.isPerson) o.traverse(m => { if (m.isMesh) m.castShadow = false; }); });
     cityGroup.add(grp);
     registerAssetResult(res, kind);
     const bk = Math.floor((tiles[0][0] - 1) / 4) + ',' + Math.floor((tiles[0][1] - 1) / 4);
@@ -17176,6 +17225,7 @@ function monthly() {
     });
   }
   function buildCity() {
+    shadowDirty = true; // v37 item 1: the city was rebuilt, so the static shadow map is stale — maybeRefreshShadowMap() re-renders it on the next frame
     disposeCity();
     const g = new THREE.Group();
     cityGroup = g; R3.scene.add(g);
@@ -18538,9 +18588,38 @@ function monthly() {
       clouds.forEach(c => { c.g.visible = cloudVis; });
     }
     updateLights();
+    maybeRefreshShadowMap(); // v37 item 1: re-render the static shadow map only when its content could be stale (see the function) — after updateLights, which moves the sun with the camera target, and before the frame renders
     updateMarkers();
     updateHoverSel();
     R3.renderer.render(R3.scene, R3.camera);
+  }
+
+  // v37 item 1: the static-shadow-map gate. The shadow map re-renders
+  // (renderer.shadowMap.needsUpdate = true) ONLY when:
+  //   - the city was built/rebuilt (shadowDirty, set by buildCity()
+  //     and by applyGraphicsQuality() on a shadow-map size change), or
+  //   - the camera target (world metres) has moved more than 10 m
+  //     since the last shadow render — the sun position follows the
+  //     target in updateLights(), so a far pan moves the +/-400 m
+  //     shadow frustum with it.
+  // It does NOT re-render for day/night changes (the sun direction is
+  // constant (520,700,280); only intensity/color change, and the depth
+  // map stores neither), for zoom, or for camera rotation (neither
+  // moves the target or changes the frustum). While panning, re-renders
+  // happen only on crossing the 10 m threshold — transient cost while
+  // panning, ~zero while the view is still. A no-op while shadows are
+  // disabled (GI OFF / software GL): shadowDirty is left set so the
+  // map still re-renders once if shadows come back on.
+  function maybeRefreshShadowMap() {
+    if (!R3 || !R3.renderer.shadowMap.enabled) return;
+    const t = R3.camera.userData.target || [0, 0];
+    const moved = lastShadowTX === null || lastShadowTZ === null ||
+      Math.hypot(t[0] - lastShadowTX, t[1] - lastShadowTZ) > SHADOW_MOVE_M;
+    if (shadowDirty || moved) {
+      R3.renderer.shadowMap.needsUpdate = true;
+      shadowDirty = false;
+      lastShadowTX = t[0]; lastShadowTZ = t[1];
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -19167,9 +19246,13 @@ function monthly() {
   // handler below) — only their buttons moved into the dropdown.
   // v35 item 2: Graphics quality now drives pixel ratio ONLY — every
   // option renders Building Design vE under the one vE lighting, so
-  // the shadow map is the same 2048 PCF map at every quality (the
-  // mockup's default). LOW (software GL) still caps pixel ratio at 1
+  // the shadow map is the same PCF map at every quality (the mockup's
+  // default). LOW (software GL) still caps pixel ratio at 1
   // and runs shadowless, as in v31 and as the mockup does for softGL.
+  // v37 item 2: the shadow map is 1024 at Low quality, 2048 at
+  // Medium/High/Ultra (GFX_Q[].shadow) — the size change disposes the
+  // old map and marks the static map dirty, so it re-renders once at
+  // the new size (see maybeRefreshShadowMap).
   function applyGraphicsQuality() {
     if (!R3) return;
     const q = GFX_Q[gfxQuality()] || GFX_Q.high;
@@ -19177,9 +19260,10 @@ function monthly() {
     R3.renderer.shadowMap.enabled = !LOW && giOn(); // v36 item 2: shadows only while global illumination is ON (and never at LOW)
     if (R3.sun) {
       R3.sun.castShadow = !LOW && giOn();
-      if (R3.sun.shadow.mapSize.x !== 2048) {
-        R3.sun.shadow.mapSize.set(2048, 2048);
+      if (R3.sun.shadow.mapSize.x !== q.shadow) {
+        R3.sun.shadow.mapSize.set(q.shadow, q.shadow);
         if (R3.sun.shadow.map) { R3.sun.shadow.map.dispose(); R3.sun.shadow.map = null; }
+        shadowDirty = true; // v37 item 1: the map size changed, so the static shadow map is stale — re-render it once at the new size
       }
     }
     lastSig = ''; // force a city rebuild at the new quality
@@ -19199,7 +19283,7 @@ function monthly() {
     const on = giOn();
     R3.renderer.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     R3.renderer.shadowMap.enabled = on && !LOW;
-    if (on) R3.renderer.shadowMap.needsUpdate = true; // re-render the shadow map on the next frame after it was disabled
+    if (on) { R3.renderer.shadowMap.needsUpdate = true; lastShadowTX = null; lastShadowTZ = null; } // re-render the shadow map on the next frame after it was disabled; v37 item 1: reset the last-shadow target too, so maybeRefreshShadowMap() also re-renders on the next frame (the sun position follows the target, which may have moved while shadows were off)
     if (R3.sun) {
       R3.sun.castShadow = on && !LOW;
       if (!on && R3.sun.shadow.map) { R3.sun.shadow.map.dispose(); R3.sun.shadow.map = null; }
