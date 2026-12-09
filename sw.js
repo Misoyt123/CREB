@@ -1,7 +1,7 @@
-// CRE Billionaire PWA — offline cache for the v37 standalone build.
+// CRE Billionaire PWA — offline cache for the v38 standalone build.
 // The game is a single self-contained HTML file, so the whole app is cached
 // on first visit and then works offline. New versions use a new cache name.
-const CACHE = 'cre-billionaire-v37';
+const CACHE = 'cre-billionaire-v38';
 const ASSETS = [
   './',
   './index.html',

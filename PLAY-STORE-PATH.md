@@ -2,16 +2,16 @@
 
 ## What this package is
 
-The v37 build (stamp 26.12.07 1811hrs) as an installable Progressive Web App. The
+The v38 build (stamp 26.12.08 1929hrs) as an installable Progressive Web App. The
 game file itself is untouched apart from five small PWA additions in this copy:
 a manifest link, a theme colour, a favicon, and service-worker registration.
-Everything else is the delivered v37 standalone, byte for byte.
+Everything else is the delivered v38 standalone, byte for byte.
 
 **Files in this folder**
 
 | File | What it is |
 |---|---|
-| `index.html` | The v37 game + PWA wiring (2,089,987 bytes) |
+| `index.html` | The v38 game + PWA wiring (2,153,020 bytes) |
 | `manifest.webmanifest` | App name, icons, colours, start URL |
 | `sw.js` | Offline cache — the whole game works with no connection after first visit |
 | `icon-192.png`, `icon-512.png` | App icons (royal blue, gold $, skyline) |
