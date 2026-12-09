@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script>
-    // PWA: register the offline service worker (v38 build).
+    // PWA: register the offline service worker (v39 build).
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js').catch(function (e) { console.warn('SW registration failed:', e); });
@@ -17098,6 +17098,25 @@ function monthly() {
      Ultra/High on their Low build, which IS their vE/vF design, and
      get genuine vH at Low). Lighting, the static shadow map and
      the 1024-at-Low shadow size are v37 verbatim.
+     v39: GPU-memory leak fix (Yang's spec, 8 Dec 2026 — the City
+     viewport turned white after long play; reload fixed it).
+     buildSig() includes S.m, so buildCity() rebuilds the whole city
+     every game month (plus hover-tile / overlay / Graphics changes),
+     and disposeCity() only removed the old group from the scene —
+     geometries, materials, textures and instanced buffers were never
+     disposed, so GPU memory climbed rebuild after rebuild until the
+     browser killed the WebGL context (white canvas, DOM UI alive),
+     with no recovery handler. v39 (a) disposes the old city's GPU
+     resources at the end of buildCity(), protecting every resource
+     the new city still references (shared GEO/matCache/texCache, the
+     singleton assets' shared geometry/materials/textures and their
+     quality-variant caches, sky discs/stars outside cityGroup), and
+     (b) adds webglcontextlost (preventDefault) + webglcontextrestored
+     handlers that dispose the stale scene resources, drop the shadow
+     map, re-apply the Graphics quality and force a full rebuild, so
+     the game self-heals instead of staying white. No visual or
+     gameplay change; Graphics mapping, GI toggle, static shadow map
+     and lighting are v38 verbatim.
      Pointer model (v15): two navigation modes — True 3D Navigation
      (default, left-drag pans reversed — the map moves opposite the
      drag, exactly as in Enhanced 2.5D — right-drag orbits like
@@ -17290,7 +17309,10 @@ function monthly() {
   const _v3 = { v: null }; // reused projection vector (created lazily)
   let raycaster = null;
 
-  // Shared geometry (never disposed on rebuild) and cached materials.
+  // Shared geometry and cached materials. v39: these caches are
+  // explicitly protected from disposal on city rebuild (see
+  // sharedCacheResources / flushPendingDispose) — the new city reuses
+  // them, so disposing them would only force a re-upload.
   const GEO = {};
   const matCache = new Map(), texCache = {};
   function geoBox() { return GEO.box || (GEO.box = new THREE.BoxGeometry(1, 1, 1)); }
@@ -17517,6 +17539,13 @@ function monthly() {
       const amb = new THREE.AmbientLight(0xffffff, 0); // v36 item 2: the v33 ambient (0.12) — intensity 0 while global illumination is ON (the v35 rig is hemi + sun + fill only); updateLights drives it to 0.12 + NIGHT x 0.06 when the toggle is OFF
       scene.add(amb);
       R3 = { renderer, scene, camera, sun, hemi, fill, amb };
+      // v39: WebGL context-loss recovery. preventDefault on
+      // webglcontextlost is what allows the browser to restore the
+      // context at all (without it the canvas stays white until
+      // reload — the reported bug). Registered after the renderer is
+      // created, so Three's own restored handler runs first.
+      cv.addEventListener('webglcontextlost', onContextLost);
+      cv.addEventListener('webglcontextrestored', onContextRestored);
       createSky(); // v32: sun/moon discs + star dome (live on R3.scene, not cityGroup)
       applyGraphicsQuality(); // v32 (vi): pixel ratio + shadow-map size/enabled from the Graphics setting (LOW caps both)
       raycaster = new THREE.Raycaster();
@@ -17851,8 +17880,95 @@ function monthly() {
     return s;
   }
 
+  // v39: GPU-resource disposal. The survey of what is shared vs
+  // per-build: js/06 caches unit geometry (GEO), flat/facade materials
+  // (matCache) and facade textures (texCache); six assets are
+  // singletons (willow / office / galleria / cityhall / hospital /
+  // industrial — build() returns the one shared group, cloned by
+  // placeBuildingAsset when already parented, clones sharing geometry
+  // and materials) with module-level materials/textures and
+  // quality-variant geometry caches (vf/vg/vhGeoCache, userData swaps);
+  // the other assets and the parks build a fresh group per call over
+  // shared module materials. Cars, peds, clouds (cloudMat is fresh per
+  // build), cranes, smoke, air volumes and delivery fades all live
+  // inside cityGroup. The sky discs/stars, hover/selection outlines
+  // and the Street View character live on R3.scene, outside cityGroup.
+  // So disposal is deferred: disposeCity() stashes the old group and
+  // buildCity() flushes it at the end, disposing exactly the
+  // geometries / materials / textures / instanced buffers the NEW
+  // city does not reference (identity comparison) and never the
+  // shared caches. A shared resource that is temporarily absent
+  // (quality-variant geometry, a demolished singleton) is disposed
+  // and simply re-uploads if it returns — bounded either way, and no
+  // monthly shader-recompile / re-upload hitch for the common case.
+  let pendingDispose = null;
+  function collectGpuResources(root, into) {
+    into = into || { objects: new Set(), geos: new Set(), mats: new Set(), texs: new Set() };
+    if (!root || typeof root.traverse !== 'function') return into;
+    root.traverse(o => {
+      into.objects.add(o);
+      if (o.geometry) into.geos.add(o.geometry);
+      const ms = !o.material ? [] : (Array.isArray(o.material) ? o.material : [o.material]);
+      ms.forEach(m => {
+        if (!m || into.mats.has(m)) return;
+        into.mats.add(m);
+        Object.keys(m).forEach(k => { const v = m[k]; if (v && v.isTexture) into.texs.add(v); });
+        if (m.uniforms) Object.values(m.uniforms).forEach(u => { if (u && u.value && u.value.isTexture) into.texs.add(u.value); });
+      });
+    });
+    return into;
+  }
+  function sharedCacheResources(into) {
+    Object.values(GEO).forEach(g => into.geos.add(g));
+    matCache.forEach(m => {
+      into.mats.add(m);
+      Object.keys(m).forEach(k => { const v = m[k]; if (v && v.isTexture) into.texs.add(v); });
+    });
+    Object.values(texCache).forEach(t => { if (t.map) into.texs.add(t.map); if (t.emissive) into.texs.add(t.emissive); });
+    return into;
+  }
+  const cacheProtect = () => sharedCacheResources({ objects: new Set(), geos: new Set(), mats: new Set(), texs: new Set() });
+  function disposeGpuResources(root, protect) {
+    if (!root) return;
+    const res = collectGpuResources(root);
+    const safe = fn => { try { fn(); } catch (e) {} }; // a failing dispose must never break a rebuild
+    res.objects.forEach(o => { if (o.isInstancedMesh && typeof o.dispose === 'function' && !(protect && protect.objects.has(o))) safe(() => o.dispose()); });
+    res.geos.forEach(g => { if (!(protect && protect.geos.has(g)) && typeof g.dispose === 'function') safe(() => g.dispose()); });
+    res.texs.forEach(t => { if (!(protect && protect.texs.has(t)) && typeof t.dispose === 'function') safe(() => t.dispose()); });
+    res.mats.forEach(m => { if (!(protect && protect.mats.has(m)) && typeof m.dispose === 'function') safe(() => m.dispose()); });
+  }
+  function flushPendingDispose() {
+    if (!pendingDispose) return;
+    const old = pendingDispose; pendingDispose = null;
+    const protect = sharedCacheResources(collectGpuResources(cityGroup));
+    disposeGpuResources(old, protect);
+  }
+  // v39: context-loss recovery (handlers registered in initGL).
+  // onContextLost only preventDefaults (allowing restore) and flags
+  // the loss; Three's render() already no-ops while lost. On restore
+  // every GL handle in the scene is stale, so dispose the whole
+  // scene's resources (they re-upload from their JS/canvas sources on
+  // the next render — sky, outlines and character included), drop the
+  // shadow-map render target, re-apply the Graphics quality (pixel
+  // ratio + shadow-map size) and force a full city rebuild + static
+  // shadow re-render via draw().
+  let ctxLost = false;
+  function onContextLost(e) { if (e && e.preventDefault) e.preventDefault(); ctxLost = true; }
+  function onContextRestored() {
+    ctxLost = false;
+    if (!R3) return;
+    disposeGpuResources(R3.scene, null);
+    if (R3.sun && R3.sun.shadow.map) { try { R3.sun.shadow.map.dispose(); } catch (e) {} R3.sun.shadow.map = null; }
+    shadowDirty = true; lastShadowTX = null; lastShadowTZ = null;
+    applyGraphicsQuality(); // pixel ratio + shadow-map size for the current quality (also forces the rebuild below)
+    lastSig = '';
+    draw();
+  }
+
   function disposeCity() {
+    flushPendingDispose(); // v39: only non-null if the previous buildCity threw before its end-of-build flush
     if (cityGroup && R3) R3.scene.remove(cityGroup);
+    pendingDispose = cityGroup; // v39: GPU resources disposed by flushPendingDispose() at the end of buildCity(), once the new city's shared resources are known
     cityGroup = null;
     if (markersLayer) markersLayer.innerHTML = '';
     markers = []; pickMeshes = [];
@@ -18540,6 +18656,7 @@ function monthly() {
       g.add(cg); clouds.push({ g: cg, sp: 1.1 + ((i * 31) % 14) / 10 });
     }
     ensureCars();
+    flushPendingDispose(); // v39: release the previous city's GPU resources now the new city is built (shared resources protected — see disposeCity)
   }
 
   // v16 E: owner accent colour — Player deep royal blue #1e40af,
@@ -18824,8 +18941,9 @@ function monthly() {
       f.mats.forEach(r => { r.clones.forEach(c => { c.opacity = c.userData.fadeBase * k; }); });
       f.frameMats.forEach(m => { m.opacity = m.userData.fadeBase * (1 - k); });
       if (k >= 1) {
-        f.mats.forEach(r => { r.mesh.material = r.orig; });
+        f.mats.forEach(r => { r.mesh.material = r.orig; r.clones.forEach(c => { try { c.dispose(); } catch (e) {} }); }); // v39: fade clone materials disposed (their textures are the originals' — material dispose does not touch them)
         if (f.frameGroup.parent) f.frameGroup.parent.remove(f.frameGroup);
+        disposeGpuResources(f.frameGroup, cacheProtect()); // v39: frame/crane materials + net geometry are fresh per fade; shared geoBox is cache-protected
         if (f.craneRec) { const i = cranes.indexOf(f.craneRec); if (i >= 0) cranes.splice(i, 1); }
         if (f.proxy) { const i = pickMeshes.indexOf(f.proxy); if (i >= 0) pickMeshes.splice(i, 1); }
         return false;
@@ -19562,6 +19680,7 @@ function monthly() {
     while (carGroups.length > CARS.length) {
       const grp = carGroups.pop();
       cityGroup.remove(grp);
+      disposeGpuResources(grp, cacheProtect()); // v39: the fresh headlight material goes; shared flatMat/GEO resources are cache-protected
     }
   }
   function ensureCars() {
@@ -19877,6 +19996,7 @@ function monthly() {
     document.querySelectorAll('#aboutYou [data-g]').forEach(b => b.classList.toggle('on', b.dataset.g === g)); // v35 items 8-9: the gender buttons live in the Home tab's About You section now (moved from the Misc Options dropdown)
     if (svChar) { // rebuild the mesh with the new gender's proportions
       if (R3) R3.scene.remove(svChar);
+      disposeGpuResources(svChar, cacheProtect()); // v39: fresh torso/head/limb geometry goes; shared flatMat/geoBox resources are cache-protected
       svChar = null; svLegL = null; svLegR = null; svArmL = null; svArmR = null; svForeL = null; svForeR = null;
       ensureStreetChar();
       if (SV.active) syncStreetChar();
