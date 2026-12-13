@@ -2,23 +2,23 @@
 
 ## What this package is
 
-The v41 build (stamp 26.12.13 0055hrs) as an installable Progressive Web App. The
+The v42 build (stamp 26.12.13 0823hrs) as an installable Progressive Web App. The
 game file itself is untouched apart from five small PWA additions in this copy:
 a manifest link, a theme colour, a favicon, and service-worker registration.
-Everything else is the delivered v41 standalone, byte for byte.
+Everything else is the delivered v42 standalone, byte for byte.
 
 **Files in this folder**
 
 | File | What it is |
 |---|---|
-| `index.html` | The v41 game + PWA wiring (2,263,952 bytes) |
+| `index.html` | The v42 game + PWA wiring (2,278,483 bytes) |
 | `manifest.webmanifest` | App name, icons, colours, start URL |
 | `sw.js` | Offline cache — the whole game works with no connection after first visit |
 | `icon-192.png`, `icon-512.png` | App icons (royal blue, gold $, skyline) |
 | `icon-512-maskable.png` | Maskable icon for Android adaptive icons |
 | `favicon.ico` | Browser tab icon |
 
-**Verified 12 Dec 2026** (v41 package) (headless Chrome, phone viewport, local server): page
+**Verified 13 Dec 2026** (v42 package) (headless Chrome, phone viewport, local server): page
 title, game UI, manifest parses, 512 icon fetchable, service worker registered
 and active, offline reload serves the game, zero console/page/request errors —
 7/7 checks.
