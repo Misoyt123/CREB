@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script>
-    // PWA: register the offline service worker (v39 build).
+    // PWA: register the offline service worker (v40 build).
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js').catch(function (e) { console.warn('SW registration failed:', e); });
@@ -870,14 +870,13 @@ body.ui-hidden.sv-active #pegman { display: block !important; }
           <span class="more-menu misc-menu" id="miscMenu" hidden>
             <button class="g on" id="mbtn" onclick="toggleMusic()" aria-pressed="true">🔊 Music</button>
             <button class="g" id="sbtn" onclick="toggleSfx()">SFX: on</button>
-            <button class="g" id="dayBtn" onclick="toggleDayNight()">Day/night cycle: on</button>
             <button class="g" id="trafficBtn">Traffic: on</button>
             <button class="g" id="orbitBtn">Auto-orbit: off</button>
             <button class="g" id="navOptBtn" onclick="navOpt()">Navigation Option</button>
           </span>
         </span>
         <span class="zoom-wrap">
-          <button class="g" id="zoomBtn" aria-haspopup="true" aria-expanded="false">Zoom 1.5×</button>
+          <button class="g" id="zoomBtn" aria-haspopup="true" aria-expanded="false">Zoom 5.0×</button>
           <span class="more-menu zoom-menu" id="zoomMenu" hidden>
             <button class="g" data-zoom="0.5">0.5×</button>
             <button class="g" data-zoom="1">1×</button>
@@ -885,6 +884,7 @@ body.ui-hidden.sv-active #pegman { display: block !important; }
             <button class="g" data-zoom="2">2×</button>
             <button class="g" data-zoom="3">3×</button>
             <button class="g" data-zoom="4">4×</button>
+            <button class="g" data-zoom="5">5×</button>
             <button class="g" data-zoom="8">8×</button>
             <button class="g" data-zoom="15">15×</button>
             <button class="g" data-zoom="30">30×</button>
@@ -10458,6 +10458,384 @@ var DUSK_ENTRY = [{ m: M.lampOff, e: 0xffa63e, i: 2.4, c: 0xffc978 }];
 </script>
 <script>
 /* ============================================================
+   CRE BILLIONAIRE — BUILDING ASSET: Pre-war Walkup (1x1 parcel)
+   Layout Revision v40 (Yang, 12 Dec 2026: "Please also add Pre-war
+   Walkup to the full game as well" — approved visually on his Galaxy
+   S25 in the per-building variation mockup, "looked visually great
+   and natural").
+   Low-rise multifamily, pre-1980, sibling to the Brownstone: 6-8
+   seeded storeys, 11 front bays, balconies, ground-floor storefronts
+   with signs and awnings, centre entrance with canopy, roof clutter.
+   Footprint 56 x 34 m on a 66 m (1x1) parcel, height ~20-26 m.
+   Plug-and-play: load after js/three.min.js, then call
+   CREAssets.prewarWalkup.build(quality, tile) — quality is 'ultra' |
+   'high' | 'medium' | 'low' (the game's Graphics setting, mapped to
+   Building Design vE/vF/vG/vH with Yang's polygon caps 40k/15k/5k/2k:
+   Ultra/High full detail, Medium sheds window frames/shutters/side
+   rails/planters, Low keeps mass, cornice, storefronts/signs/awnings,
+   front glass and balcony slabs only — vertex-colour variation and
+   the seed survive at every quality), tile
+   is the lot [x, y] the variation seed derives from (stable across
+   saves, rebuilds and quality switches).
+   build() returns { group, animated, dusk, lamps, windows } like the
+   other assets; fresh group per build() call. Variation is carried
+   in VERTEX COLOURS over 7 shared materials + 2 canvas textures
+   (facade brick courses, shop-sign atlas), part-list architecture
+   ({geometry, materialKey, vertexColour}) preserved from the mockup,
+   so per-building variation adds zero draw calls on top of the v40
+   batching. Parcel ground is the integrator's job and is NOT baked
+   in beyond the building's own slab/site strip from the mockup.
+   Adaptations from the mockup, flagged: (1) the mockup rebuilt glass
+   colours per day/night mode; the game has a continuous cycle, so
+   glass bakes one intermediate vertex colour per window (the seeded
+   lit/unlit pattern is preserved) and the dusk registry tints the
+   shared glow/sign materials at night. (2) The mockup's night
+   light-spill discs are dropped (they would show by day). (3) The
+   facade tint is a straight seeded pick (the mockup spread tints by
+   row index). Builder code is otherwise the mockup's own, copied
+   verbatim. Source: ~/workspace/your_files/per-building-variation-
+   mockup/per-building-variation-mockup.html (read-only; the City Map
+   Mockup team adds the same design there separately).
+   ============================================================ */
+
+window.CREAssets = window.CREAssets || {};
+CREAssets.prewarWalkup = (function () {
+"use strict";
+
+function hashSeed(a, b) { let h = (a >>> 0) ^ Math.imul(b + 1, 2654435761); h = Math.imul(h ^ (h >>> 15), 2246822519); h ^= h >>> 13; return h >>> 0; }
+function mulberry32(seed) { let t = seed >>> 0; return function () { t += 0x6D2B79F5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; }; }
+
+function makeFacadeTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4efe7'; g.fillRect(0, 0, 256, 256);
+  const rnd = mulberry32(12345);
+  const bh = 16, bw = 64; // brick courses, deliberately faint so stone/render tints still read
+  for (let y = 0, row = 0; y < 256; y += bh, row++) {
+    for (let x = -bw; x < 256; x += bw) {
+      const ox = x + (row % 2 ? bw / 2 : 0);
+      const v = 0.94 + rnd() * 0.09;
+      g.fillStyle = 'rgba(' + Math.round(120 * v) + ',' + Math.round(105 * v) + ',' + Math.round(90 * v) + ',0.10)';
+      g.fillRect(ox + 1, y + 1, bw - 2, bh - 2);
+    }
+  }
+  g.strokeStyle = 'rgba(70,58,48,0.16)'; g.lineWidth = 1.4;
+  for (let y = 0; y <= 256; y += bh) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); }
+  for (let y = 0, row = 0; y < 256; y += bh, row++)
+    for (let x = -bw; x < 256; x += bw) { const ox = x + (row % 2 ? bw / 2 : 0); g.beginPath(); g.moveTo(ox, y); g.lineTo(ox, y + bh); g.stroke(); }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const SHOP_NAMES = ['MISO & RYE', 'NORTHGATE BOOKS', 'CAFE LUMEN', 'PETAL & POST',
+  'GOLDEN DUMPLING', 'ATLAS CYCLES', 'FERN PHARMACY', 'BLUE DOOR BAKERY',
+  'KITE & CO.', 'SAFFRON MARKET', 'THE DAILY GRIND', 'WILLOW SALON',
+  'HARBOR FISH CO.', 'PAPER PLANE TOYS', 'EMBER GRILL', 'JUNIPER FLORIST'];
+function makeSignAtlas() { // 2 cols x 8 rows, cell 512x128, white text on transparent; tinted by vertex colour
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 1024;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 1024, 1024);
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  SHOP_NAMES.forEach((name, i) => {
+    const col = i % 2, row = (i / 2) | 0, cx = col * 512 + 256, cy = row * 128 + 64;
+    let size = 58; g.font = '700 ' + size + 'px Georgia, "Times New Roman", serif';
+    while (g.measureText(name).width > 470 && size > 24) { size -= 4; g.font = '700 ' + size + 'px Georgia, "Times New Roman", serif'; }
+    g.fillText(name, cx, cy + 2);
+  });
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
+// ---------- shared materials: 7 total for the whole scene ----------
+const MATS = {
+  facade: new THREE.MeshStandardMaterial({ vertexColors: true, map: makeFacadeTexture(), roughness: 0.92, metalness: 0.0 }),
+  solid:  new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.0 }),
+  metal:  new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55 }),
+  awning: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide }),
+  foliage:new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1.0, metalness: 0.0, flatShading: true }),
+  glow:   new THREE.MeshBasicMaterial({ vertexColors: true }), // windows / lamps / storefront glass (unlit; colour = brightness)
+  sign:   new THREE.MeshBasicMaterial({ vertexColors: true, map: makeSignAtlas(), transparent: true, depthWrite: false })
+};
+const MAT_KEYS = Object.keys(MATS);
+// Night ground light-spill reuses 'glow' with dark additive-looking colours baked
+// as plain translucent-looking discs is not possible without blending, so spill
+// discs are drawn with the glow material at low colour values over dark ground.
+
+// ---------- palettes ----------
+const FACADE_TINTS = [0x9a5a48, 0x8a4f3d, 0xa66a52, 0xcbb99a, 0xbfb49c, 0xe0d2b2, 0xa8b09a, 0x93a7b4, 0xc07a56, 0xb0a696, 0xdcb49a, 0x7d6a5c, 0xd8c8a8, 0x9db0a4];
+const ACCENTS = [0xf2ead8, 0x333a40, 0x1f4d4a, 0x6e2b33, 0x27354f, 0x55663c, 0xa34d2c, 0x4a5560, 0xe8dcc2, 0x74563a];
+const AWNINGS = [0x2e5d43, 0x7a2e35, 0x2b3f66, 0xc79a3b, 0x1f6f6b, 0xb85c38, 0x3a3f44, 0xe3d7bd, 0x8c4a6e, 0x4a6e8c];
+const SIGN_BANDS = [0x1e2a33, 0x40262b, 0x24382c, 0x2c2c4a, 0x4a3220, 0x173f3d, 0x51302a, 0x222222, 0x5c4a1e, 0x33244a];
+const RAILS = [0x2b2f33, 0x8a6a44, 0xe8e4da, 0x1f4d4a, 0x7a3b2c, 0x4a5560];
+const PLANTERS = [0x8a4f3d, 0x4a5560, 0x2e5d43, 0xcbb99a, 0x6e2b33, 0x333a40];
+const CAR_COLORS = [0xb8bcc0, 0x2b2f33, 0x7a2e35, 0x2b4a6e, 0xe8e6e0, 0x4a6e5c, 0xc79a3b, 0x5c6e7a, 0x8c8f94, 0xa34d2c];
+const GREENS = [0x3f6e35, 0x4d7a3c, 0x355e30, 0x5c8442, 0x466e3a];
+const LIT_WARM = [0xffb45c, 0xffd28a, 0xff9d45, 0xffe3ae];
+
+const _c = new THREE.Color();
+function colArr(hex, mul) { _c.setHex(hex); const m = mul == null ? 1 : mul; return [_c.r * m, _c.g * m, _c.b * m]; }
+function jitterCol(hex, rnd, amt) { // per-building slight value shift so even repeat tints differ
+  _c.setHex(hex); const m = 1 + (rnd() * 2 - 1) * (amt || 0.06);
+  return [Math.min(_c.r * m, 1.4), Math.min(_c.g * m, 1.4), Math.min(_c.b * m, 1.4)];
+}
+function pick(rnd, arr) { return arr[Math.floor(rnd() * arr.length) % arr.length]; }
+
+// ---------- part list ----------
+// part = { geo (world-space, non-indexed, has position/normal/uv/color), mat, cast, receive }
+let parts = [];
+const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+function addPart(geo, mat, color, x, y, z, rx, ry, rz, opts) {
+  opts = opts || {};
+  let g = geo.index ? geo.toNonIndexed() : geo;
+  if (opts.uvCell) { // remap uv into sign-atlas cell (2 cols x 8 rows)
+    const uv = g.attributes.uv, col = opts.uvCell % 2, row = (opts.uvCell / 2) | 0;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (col + uv.getX(i)) / 2, 1 - (row + 1 - uv.getY(i)) / 8);
+  }
+  if (opts.uvScaleBox) { // scale box-face uvs by face size so brick courses stay ~constant size
+    const s = opts.uvScaleBox, uv = g.attributes.uv; // face order px,nx,py,ny,pz,nz; 6 verts each
+    const dims = [[s[2], s[1]], [s[2], s[1]], [s[0], s[2]], [s[0], s[2]], [s[0], s[1]], [s[0], s[1]]];
+    for (let f = 0; f < 6; f++) for (let v = 0; v < 6; v++) {
+      const i = f * 6 + v; uv.setXY(i, uv.getX(i) * dims[f][0] / 4.5, uv.getY(i) * dims[f][1] / 4.5);
+    }
+  }
+  _e.set(rx || 0, ry || 0, rz || 0); _q.setFromEuler(_e);
+  _m.compose(new THREE.Vector3(x, y, z), _q, new THREE.Vector3(1, 1, 1));
+  if (opts.building) { // local -> building world transform (translate + rotY)
+    _m2.makeRotationY(opts.building.ry); _m2.setPosition(opts.building.x, 0, opts.building.z);
+    _m.premultiply(_m2);
+  }
+  g.applyMatrix4(_m);
+  const n = g.attributes.position.count, carr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { carr[i * 3] = color[0]; carr[i * 3 + 1] = color[1]; carr[i * 3 + 2] = color[2]; }
+  g.setAttribute('color', new THREE.BufferAttribute(carr, 3));
+  parts.push({ geo: g, mat, cast: !!opts.cast, receive: opts.receive !== false });
+}
+function box(mat, color, w, h, d, x, y, z, opts) {
+  opts = opts || {};
+  if (mat === 'facade' && !opts.uvScaleBox) opts.uvScaleBox = [w, h, d];
+  addPart(new THREE.BoxGeometry(w, h, d), mat, color, x, y, z, opts.rx, opts.ry, opts.rz, opts);
+}
+function plane(mat, color, w, h, x, y, z, opts) {
+  opts = opts || {};
+  addPart(new THREE.PlaneGeometry(w, h), mat, color, x, y, z, opts.rx, opts.ry, opts.rz, opts);
+}
+function cyl(mat, color, rTop, rBot, h, seg, x, y, z, opts) {
+  opts = opts || {};
+  addPart(new THREE.CylinderGeometry(rTop, rBot, h, seg), mat, color, x, y, z, opts.rx, opts.ry, opts.rz, opts);
+}
+
+// ---------- one midrise design, seeded variation ----------
+// Local space: front faces +Z. Footprint 56 x 34 m on a 66 x 66 m parcel.
+
+function buildBuilding(seed, quality) {
+  const Q = quality || 'high';
+  const fullDetail = Q === 'ultra' || Q === 'high'; // vE/vF caps are far above the full build (~7.1k tris)
+  const rnd = mulberry32(seed);
+  const B = { x: 0, z: 0, ry: 0 }; // asset-local space; the host places the group
+  const night = false; // v40: glass colours are baked intermediate (see header); dusk tint drives night
+
+  const tintIdx = Math.floor(rnd() * FACADE_TINTS.length);
+  const facade = jitterCol(FACADE_TINTS[tintIdx], rnd, 0.05);
+  const accent = jitterCol(pick(rnd, ACCENTS), rnd, 0.04);
+  const trim = jitterCol(pick(rnd, ACCENTS), rnd, 0.04);
+  const railCol = colArr(pick(rnd, RAILS));
+  const planterCol = colArr(pick(rnd, PLANTERS));
+  const canopyCol = colArr(pick(rnd, AWNINGS));
+  const storeys = 6 + Math.floor(rnd() * 3);           // 6-8 total
+  const floorH = 3.1, groundH = 4.4;
+  const H = groundH + (storeys - 1) * floorH;
+  const W = 56, D = 34;
+  const shutterStyle = rnd() < 0.35;
+  const shutterCol = colArr(pick(rnd, AWNINGS));
+  const balconyPattern = Math.floor(rnd() * 4);        // 0 all, 1 alternating, 2 pairs, 3 random subset
+  const litRatio = 0.34 + rnd() * 0.3;                 // per-building night occupancy feel
+
+  // parcel slab (tint varies) + rear service strip
+  const slabTint = jitterCol(0xa79f8e, rnd, 0.07);
+  box('solid', slabTint, 65, 0.16, 55, 0, 0.08, -2.5, { building: B, cast: false });
+  box('solid', colArr(0x555a5e), 60, 0.18, 9, 0, 0.09, -26, { building: B, cast: false });
+
+  // main mass + ground-floor base + cornice + string courses
+  box('facade', facade, W, H - groundH, D, 0, groundH + (H - groundH) / 2, 0, { building: B, cast: true });
+  const baseCol = [facade[0] * 0.72, facade[1] * 0.72, facade[2] * 0.72];
+  box('facade', baseCol, W + 0.8, groundH, D + 0.8, 0, groundH / 2, 0, { building: B, cast: true });
+  box('solid', accent, W + 1.6, 0.75, D + 1.6, 0, H + 0.32, 0, { building: B, cast: true });       // cornice
+  box('solid', accent, W + 0.7, 0.5, D + 0.7, 0, H - 0.55, 0, { building: B, cast: true });        // frieze band
+  for (let f = 2; f < storeys - 1; f += 2)
+    box('solid', trim, W + 0.35, 0.28, D + 0.35, 0, groundH + f * floorH - 0.15, 0, { building: B });
+  box('solid', jitterCol(pick(rnd, [0x4a4d4f, 0x5a5148, 0x46524c, 0x595c60]), rnd, 0.06), W - 1.6, 0.22, D - 1.6, 0, H + 0.72, 0, { building: B }); // roof deck, tint varies
+
+  // window glass colour (day curtain/blind variation; night lit pattern)
+  function glassColor() {
+    // v40: one baked colour per window serves day and night. The lit /
+    // unlit roll is the mockup's night pattern (per-building litRatio);
+    // lit windows bake warm-pale (sunlit curtains by day, lit at night
+    // once the dusk registry tints the shared glow material), unlit
+    // windows bake the mockup's day curtain/blind/reflective palette
+    // darkened, so they stay dark at night.
+    const r = rnd();
+    if (r < litRatio) return colArr(pick(rnd, LIT_WARM), 0.92 + rnd() * 0.35);
+    if (r < litRatio + 0.05) return colArr(0xbcd6ff, 0.8);          // TV-blue
+    const d = rnd();
+    if (d < 0.3) return jitterCol(0x8f979a, rnd, 0.05);             // curtains, dimmed
+    if (d < 0.48) return jitterCol(0x78838a, rnd, 0.05);            // blinds, dimmed
+    return jitterCol(pick(rnd, [0x3d4f5e, 0x465c6c, 0x354856, 0x54707f]), rnd, 0.07);
+  }
+  const frameCol = trim;
+  function windowUnit(x, y, z, ry, withShutters, glassOnly) {
+    const gc = glassColor(); // roll always, so colours are stable across qualities
+    if (!glassOnly) box('solid', frameCol, 1.78, 2.14, 0.14, x, y, z, { building: B, ry });
+    const off = 0.09, dx = Math.sin(ry) * off, dz = Math.cos(ry) * off;
+    if (Q === 'low') plane('glow', gc, 1.5, 1.88, x + dx, y, z + dz, { building: B, ry }); // Low: glass planes (2 tris) keep the vH cap
+    else box('glow', gc, 1.5, 1.88, 0.06, x + dx, y, z + dz, { building: B, ry });
+    if (withShutters && fullDetail) {
+      const px = Math.cos(ry), pz = -Math.sin(ry);
+      box('solid', shutterCol, 0.52, 2.0, 0.07, x + px * 1.18, y, z + pz * 1.18, { building: B, ry });
+      box('solid', shutterCol, 0.52, 2.0, 0.07, x - px * 1.18, y, z - pz * 1.18, { building: B, ry });
+    }
+  }
+
+  // front + back windows, balconies on front
+  const bays = 11, bayX = i => -25 + i * 5;
+  for (let f = 1; f < storeys; f++) {
+    const y = groundH + (f - 1) * floorH + 1.72;
+    for (let i = 0; i < bays; i++) {
+      const x = bayX(i);
+      const hasBalcony = balconyPattern === 0 ? i % 2 === 0
+        : balconyPattern === 1 ? i % 2 === 1
+        : balconyPattern === 2 ? (i % 4 === 1 || i % 4 === 2)
+        : rnd() < 0.45;
+      windowUnit(x, y, D / 2 + 0.05, 0, shutterStyle && !hasBalcony, !fullDetail);
+      if (hasBalcony) {
+        const bz2 = D / 2 + 0.85;
+        box('solid', accent, 3.5, 0.2, 1.7, x, y - 1.12, bz2, { building: B, cast: true });          // slab
+        if (Q !== 'low') box('metal', railCol, 3.5, 0.95, 0.07, x, y - 0.52, bz2 + 0.82, { building: B }); // front rail (shed at Low)
+        if (fullDetail) box('metal', railCol, 0.07, 0.95, 1.66, x - 1.72, y - 0.52, bz2, { building: B });
+        if (fullDetail) box('metal', railCol, 0.07, 0.95, 1.66, x + 1.72, y - 0.52, bz2, { building: B });
+        if (rnd() < 0.4 && fullDetail) { // balcony planter / shrub
+          box('solid', planterCol, 1.5, 0.42, 0.5, x + (rnd() - 0.5) * 1.4, y - 0.8, bz2 + 0.45, { building: B });
+          addPart(new THREE.IcosahedronGeometry(0.42, 0), 'foliage', colArr(pick(rnd, GREENS)),
+            x, y - 0.42, bz2 + 0.45, 0, rnd() * 3, 0, { building: B });
+        }
+      }
+      if (Q !== 'low') windowUnit(x, y, -D / 2 - 0.05, Math.PI, false, !fullDetail); else glassColor(); // back (shed at Low; roll kept for seed stability)
+    }
+    // side windows (4 bays each side)
+    for (let s = -1; s <= 1; s += 2)
+      for (let i = 0; i < 4; i++)
+        if (Q !== 'low') windowUnit(s * (W / 2 + 0.05), y, -12 + i * 8, s * Math.PI / 2, false, !fullDetail);
+        else glassColor(); // side windows shed at Low
+  }
+
+  // ground-floor storefronts: 6 shops, centre bay is the residential entrance
+  const shopW = 8.0;
+  const shopXs = [-23.5, -14.5, -5.5, 5.5, 14.5, 23.5];
+  for (let s = 0; s < 6; s++) {
+    const x = shopXs[s];
+    const bandCol = colArr(pick(rnd, SIGN_BANDS));
+    const awnCol = colArr(pick(rnd, AWNINGS));
+    const nameIdx = Math.floor(rnd() * SHOP_NAMES.length);
+    const closed = rnd() < 0.16; // v40: closed shops stay dark day and night
+    const shopGlass = closed ? colArr(0x2a343e)
+      : colArr(pick(rnd, [0xffc37a, 0xffd9a0, 0xffe8c0]), 0.82 + rnd() * 0.3);
+    box('glow', shopGlass, shopW, 2.9, 0.12, x, 1.72, D / 2 + 0.46, { building: B });               // shop glass
+    for (let mull = fullDetail ? -1 : 0; mull <= (fullDetail ? 1 : 0); mull++) // mullions shed at Medium/Low (centre only)
+      box('metal', colArr(0x2b2f33), 0.14, 2.9, 0.16, x + mull * shopW / 3, 1.72, D / 2 + 0.48, { building: B });
+    box('solid', bandCol, shopW + 0.3, 1.05, 0.3, x, 3.78, D / 2 + 0.5, { building: B, cast: true }); // sign band
+    const textCol = colArr(pick(rnd, [0xfff3d6, 0xffe1a0, 0xffffff]), closed ? 0.75 : 1.15);
+    plane('sign', textCol, shopW - 0.5, 0.92, x, 3.78, D / 2 + 0.68, { building: B, uvCell: nameIdx });
+    if (rnd() < 0.78) // awning (sloped slab)
+      box('awning', awnCol, shopW - 0.4, 0.09, 1.9, x, 2.98, D / 2 + 1.28, { building: B, rx: 0.42, cast: true });
+  }
+  // entrance canopy + doors + planters (over centre shop bay line, offset to a gap look)
+  box('solid', colArr(0x1c2126), 3.0, 3.1, 0.18, 0, 1.68, D / 2 + 0.52, { building: B });
+  box('glow', colArr(0xffd28a, 0.95), 2.6, 2.7, 0.1, 0, 1.55, D / 2 + 0.62, { building: B });
+  box('awning', canopyCol, 5.2, 0.16, 2.6, 0, 3.42, D / 2 + 1.7, { building: B, rx: 0.1, cast: true });
+  cyl('metal', railCol, 0.06, 0.06, 3.3, 6, -2.4, 1.65, D / 2 + 2.8, { building: B });
+  cyl('metal', railCol, 0.06, 0.06, 3.3, 6, 2.4, 1.65, D / 2 + 2.8, { building: B });
+  [-4.4, 4.4].forEach(px => {
+    box('solid', planterCol, 2.2, 0.75, 0.9, px, 0.52, D / 2 + 2.2, { building: B, cast: true });
+    addPart(new THREE.IcosahedronGeometry(0.62, 0), 'foliage', colArr(pick(rnd, GREENS)), px, 1.18, D / 2 + 2.2, 0, rnd() * 3, 0, { building: B, cast: true });
+  });
+
+  // roof clutter: varied subset
+  const roofY = H + 0.83;
+  box('facade', facade, 7, 2.6, 6, -18 + rnd() * 8, roofY + 1.3, -6 + rnd() * 6, { building: B, cast: true }); // bulkhead
+  const hvacN = 2 + Math.floor(rnd() * 3);
+  for (let i = 0; i < hvacN; i++)
+    box('metal', jitterCol(0x9aa0a4, rnd, 0.1), 2.6 + rnd() * 1.6, 1.3, 2.0 + rnd(), -22 + rnd() * 44, roofY + 0.65, -11 + rnd() * 20, { building: B, cast: true, ry: rnd() < 0.5 ? 0 : Math.PI / 2 });
+  if (rnd() < 0.42 && Q !== 'low') { // water tower (shed at Low)
+    const tx = 14 + rnd() * 10, tz = -8 + rnd() * 12, tankCol = colArr(pick(rnd, [0x8a6a52, 0x6e5540, 0x9a7a5c, 0x5c6e7a]));
+    [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]].forEach(o =>
+      cyl('metal', colArr(0x3a3f44), 0.14, 0.14, 3.4, 6, tx + o[0], roofY + 1.7, tz + o[1], { building: B }));
+    cyl('solid', tankCol, 2.5, 2.5, 3.6, 12, tx, roofY + 5.2, tz, { building: B, cast: true });
+    addPart(new THREE.ConeGeometry(2.95, 1.7, 12), 'solid', colArr(pick(rnd, ACCENTS)), tx, roofY + 7.85, tz, 0, 0, 0, { building: B, cast: true });
+  }
+  if (rnd() < 0.5 && Q !== 'low') { // solar array (shed at Low)
+    const sx = -6 + rnd() * 14, sz = 4 + rnd() * 7;
+    for (let r2 = 0; r2 < 2; r2++) for (let c2 = 0; c2 < 4; c2++)
+      box('metal', colArr(0x1e3a5c, 1.15), 2.7, 0.1, 1.9, sx + c2 * 3.0, roofY + 0.85, sz + r2 * 2.6, { building: B, rx: -0.42, cast: true });
+  }
+  if (rnd() < 0.38 && fullDetail) { // pergola (shed at Medium/Low)
+    const px = -20 + rnd() * 10, pz = 7 + rnd() * 5, wood = colArr(0x8a6a52);
+    [[-2.6, -1.8], [2.6, -1.8], [-2.6, 1.8], [2.6, 1.8]].forEach(o =>
+      box('solid', wood, 0.22, 2.5, 0.22, px + o[0], roofY + 1.25, pz + o[1], { building: B }));
+    for (let i = 0; i < 6; i++) box('solid', wood, 6.0, 0.14, 0.3, px, roofY + 2.6, pz - 2.1 + i * 0.84, { building: B, cast: true });
+  }
+  // rear dumpsters, colour varies
+  for (let i = 0; i < 2; i++)
+    box('metal', colArr(pick(rnd, [0x2e5d43, 0x4a5560, 0x7a3b2c])), 2.4, 1.35, 1.3, -14 + i * 26 + rnd() * 6, 0.85, -26, { building: B, cast: true });
+}
+
+// ---------- street context (seeded fixed; not part of the variation toggle) ----------
+
+// ---------- dusk registry ----------
+// The shared glow/sign materials are tinted warm at night by the
+// host's applyLit() (day colour white is captured at registration).
+// Registering them also makes the v40 batcher group them by identity,
+// so the merged meshes keep these exact material objects.
+var DUSK = [
+  { m: MATS.glow, c: 0xffd9a0 },
+  { m: MATS.sign, c: 0xffe9bb }
+];
+
+function seedForTile(tile) {
+  if (tile && tile.length >= 2) {
+    var x = tile[0] | 0, y = tile[1] | 0;
+    return hashSeed((Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0, 40);
+  }
+  return hashSeed(20261212, 40);
+}
+
+return {
+  id: "prewar-walkup",
+  label: "Pre-war Walkup",
+  parcel: "1x1",
+  kind: "residential",
+  ground: "residential",
+  footprint: { w: 56, d: 34, h: 26 },
+  build: function (quality, tile) {
+    parts = [];
+    buildBuilding(seedForTile(tile), quality);
+    var group = new THREE.Group();
+    parts.forEach(function (p) {
+      var mesh = new THREE.Mesh(p.geo, MATS[p.mat]);
+      mesh.castShadow = !!p.cast;
+      mesh.receiveShadow = p.receive !== false;
+      group.add(mesh);
+    });
+    parts = [];
+    return { group: group, animated: [], dusk: DUSK, lamps: [], windows: [] };
+  },
+  dusk: DUSK
+};
+
+})();
+
+</script>
+<script>
+/* ============================================================
    CRE BILLIONAIRE — BUILDING ASSET: Willow Court (1x1 parcel)
    Layout Revision v38 (stamp 26.12.08 1929hrs).
    Layout Revision v36: vF + vG designs ported from the current mockup.
@@ -11580,10 +11958,24 @@ applyQuality("ultra");
     rectPrism: 'Rectangular Prism', weddingCake: 'Wedding Cake',
     brownstone: 'Brownstone', midWrap: 'Midrise Wrap',
     midPodium: 'Midrise Podium', garden: 'Garden Style',
-    modernHigh: 'Modern Highrise'
+    modernHigh: 'Modern Highrise', preWarWalkup: 'Pre-war Walkup'
   };
+  // v40: Pre-war Walkup (Yang, 12 Dec 2026) joins the pre-1980
+  // multifamily pool: 5-9 storeys (Height band; the asset draws a
+  // seeded 6-8 storeys), year built before 1980, deterministic
+  // hs() share of one half alongside the existing pre-1980 mid-rise
+  // designs. New construction is never pre-1980 (yb is the delivery
+  // year), so walkups are existing stock only — they never appear
+  // under construction. designOf() applies the same rule over a
+  // stored design, so existing saves' pre-1980 stock gains the
+  // variety deterministically with no save change.
+  function isPreWarWalkup(b) {
+    const st = heightFor(b), yb = b.yb || START_YEAR;
+    return st >= 5 && st <= 9 && yb < 1980 && hs(b.x, b.y, 44) < 0.5;
+  }
   function designFor(b) {
     const st = heightFor(b), yb = b.yb || START_YEAR;
+    if (isPreWarWalkup(b)) return 'preWarWalkup';
     if (st <= 4) return yb < 1990 ? 'brownstone' : 'garden';
     if (st >= 10) return yb < 1990 ? (hs(b.x, b.y, 41) < 0.5 ? 'weddingCake' : 'rectPrism') : 'modernHigh';
     return yb < 1990 ? (hs(b.x, b.y, 41) < 0.5 ? 'weddingCake' : 'rectPrism')
@@ -11606,6 +11998,7 @@ applyQuality("ultra");
     return b.design;
   }
   function designOf(b) {
+    if (b && isPreWarWalkup(b)) return 'preWarWalkup'; // v40: existing saves gain walkups deterministically (see isPreWarWalkup)
     return (b && b.design && DESIGN_NAMES[b.design]) ? b.design : designFor(b);
   }
   function wrapShapeOf(b) {
@@ -11645,7 +12038,30 @@ applyQuality("ultra");
 let coTrSel = 'c0', coTrShares = 10000, maSel = '', newCoNW = 5000000, newCoPct = 20, newCoName = ''; // v25: Stock Market inputs (company-trade target/shares, M&A target, new-company NW / contribution % / name)
 let buyEntity = 'me', buyTarget = 'p', buySeller = 'gp', buySharesIn = 1000, buyAmtIn = 10000, sellSel = 'p', sellSharesIn = 1000, sellAmtIn = 10000, shSel = 'p', finSumTab = 'personal', finLoansOpen = true, eqSharesIn = 10000, eqAmtIn = 100000, eqCeoSharesIn = 10000, eqCeoAmtIn = 100000; // v26: 3-step buy flow (buyer/target/seller + shares/$), sell target, shareholder-list company, Finance summary sub-tab, Recourse Loans open state, equity-raise inputs (GP + CEO)
 let tradeAction = 'buy', mktPg = 0, hnwiPg = 0, finPg = 0, rankPg = 0, rankSub = 'companies', specDivPctInput = 10, histPg = 0, analystPg = 0, lbPg = 0, pfHoldPg = 0, econStatsPg = 0, rankBsBasis = 'nongaap'; // v31 J5: Competitor Balance Sheet basis toggle (GAAP / Non-GAAP, like the Finance BS) // v29: unified Trade card action (buy/sell), wide-table page toggles (Stock Market / HNWI / Finance IS / Competitor IS — first column frozen (sticky) on every page), Competitor Companies/Persons sub-tab, special-dividend input (% of share price, max 20). v29 FIX (verifier-found): analystPg (Analyst coverage was unpaged, 641px), lbPg (leaderboard, 583px), pfHoldPg (Finance portfolio holdings, 566px), econStatsPg (Econ Current Macroeconomic Statistics, 1,816px — paged by ROWS, 15 + 15); the market table is now 3 pages (its page 2 was 818px) and the history table 3 pages (its page 2 was 458px).
-let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 'to51', tenderRaiseIn = 0; // v30: tender-offer launch form (bidder / target / offer price per share, 0 = default 115% of the current price / target % — 'to51' = enough to reach 51% control, '25'/'50'/'100' = % of shares out sought) + the raise-price input for an open player offer
+let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 'to51', tenderRaiseIn = 0;
+// v40 (Yang, 12 Dec 2026): stale-target fix — after an LBO/delisting,
+// every company selector that pointed at the acquired company reset
+// its LABEL (the select re-rendered without that option) but kept
+// the dead id underneath, showing 0 shares outstanding. Root fix:
+// one sanitizer resets every selector to a listed company; called
+// on delisting and at the start of the Stock Market/Competitor
+// renders, so label and value can never disagree.
+function sanitizeCoSelectors() {
+  if (!S || typeof mktIds !== 'function') return;
+  const ids = mktIds();
+  if (!ids.length) return;
+  const ok = id => ids.includes(id);
+  const fallback = ok(S.ctrl) ? S.ctrl : ids[0];
+  if (!ok(shSel)) shSel = fallback;
+  if (!ok(buyTarget)) buyTarget = fallback;
+  if (!ok(sellSel)) sellSel = fallback;
+  if (!ok(mktSel)) mktSel = fallback;
+  if (!ok(coTrSel)) coTrSel = fallback;
+  if (maSel && !ok(maSel)) maSel = '';
+  if (!ok(tenderTarget)) tenderTarget = fallback;
+  if (viewP && !coIds().includes(viewP)) viewP = null;
+}
+// v30: tender-offer launch form (bidder / target / offer price per share, 0 = default 115% of the current price / target % — 'to51' = enough to reach 51% control, '25'/'50'/'100' = % of shares out sought) + the raise-price input for an open player offer
   let FIN = 'cash', ACT_OK = false;
   const PFK = [], plots = [];
 
@@ -12022,7 +12438,8 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
       pCash: 1e6, pLoans: [], pHold: { p: 200000 }, pBasis: { p: 1e6 }, pGrace: null, pBk: false, // v24: PERSONAL ledger — $1,000,000 personal cash + 200,000 founder shares (20%, cost basis $1,000,000); personal loan default state (grace start month / personal bankruptcy flag)
       gpHold: {}, stk: {}, stkHist: {}, ceo: { p: 'p' }, ctrl: 'p', ceoCd: -99, divPol: {}, // v24: MARKET state — GP float (800,000/company, seeded by initMarket), share prices/sentiment, CEO seats ('p' = player, 'ai' = AI manager), controlled company, last voluntary CEO-switch month (-99 = never), dividend payout ratios
       niHist: {}, divQ: {}, pHist: [], pMtmVal: 1e6, stkMacro: 0, // v24: trailing-12m monthly NI per company (EPS), quarterly NI per company (dividends), personal net-worth history, last month-end holdings market value (MTM base), last macro-sentiment draw
-      coIds: ['p', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8'], sharesOut: {}, delisted: {}, coHold: {}, coBasis: {}, stkPrev: {}, maCd: -99, unemp: null, pizza: null, hnwi: [], hnwiPaused: false, newCoCount: 0, bk: false, isHist: {}, eqCap: {}, eqCapYear: START_YEAR // v26: S.bk is false (not undefined) at fresh load; S.isHist = last-12-month IS accumulators per company (LTM); S.eqCap = annual equity-issuance cap/used per company, reset every Jan 1. v25: dynamic company list, shares out (mergers issue more), delisted set, company cross-holdings + cost basis, prior-month prices (circularity fix), M&A cooldown month, unemployment state (null = employed), pizza-job state, HNWI roster, test-determinism pause flag, player-founded company counter
+      coIds: ['p', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8'], sharesOut: {}, delisted: {}, coHold: {}, coBasis: {}, stkPrev: {}, maCd: -99, unemp: null, pizza: null, hnwi: [], hnwiPaused: false, newCoCount: 0, bk: false, isHist: {}, eqCap: {}, eqCapYear: START_YEAR,
+      gfxQuality: 'low', giEnabled: false, mcStartM: 0, rebirths: 0 // v40 (Yang, 12 Dec 2026): new-game defaults Graphic Quality Low + Global Illumination Off (saved settings are never overridden on load — the seeders in js/04 only fill absent fields, and absent-field legacy saves keep the old High/On implicit defaults); mcStartM = month the Main Character turned 18 (rebirth/estate-tax clock, death at 98 = +960 months) // v26: S.bk is false (not undefined) at fresh load; S.isHist = last-12-month IS accumulators per company (LTM); S.eqCap = annual equity-issuance cap/used per company, reset every Jan 1. v25: dynamic company list, shares out (mergers issue more), delisted set, company cross-holdings + cost basis, prior-month prices (circularity fix), M&A cooldown month, unemployment state (null = employed), pizza-job state, HNWI roster, test-determinism pause flag, player-founded company counter
     };
 
     genCity();
@@ -12720,8 +13137,17 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     S.tenders = S.tenders || []; // v30: open/closed tender offers (an open offer cannot exist in a legacy save, so defaults are empty — no save-version bump)
     S.coContrib = S.coContrib || {}; // v31 J6: contributed capital per company (competitors seed $5,000,000 below; 'p' uses S.contributedCapital)
     if (S.livingLevel == null || !LIVING_LEVELS[S.livingLevel]) S.livingLevel = 'comfortable'; // v31 J9: Comfortable is the default for new games and legacy saves
-    if (S.gfxQuality == null || !['ultra', 'high', 'medium', 'low'].includes(S.gfxQuality)) S.gfxQuality = 'high'; // v32 J3 / v33 Q4: Graphics quality — Ultra/High/Medium/Low; default stays High (safe for non-S25 phones; the S25 proved Ultra, players can raise it in Options). Controls building detail (asset build(quality)), pixel ratio and ground detail — NOT lighting any more (v33 removed the illumination system).
-    if (S.giEnabled == null) S.giEnabled = true; // v36 item 2: global illumination / shadow system — ON by default (v35 behaviour); legacy saves get ON, so no save-version bump. The toggle lives in the Options dropdown (js/08) and applies at every graphics quality.
+    if (S.gfxQuality == null || !['ultra', 'high', 'medium', 'low'].includes(S.gfxQuality)) S.gfxQuality = 'high'; // v32 J3 / v33 Q4: Graphics quality — Ultra/High/Medium/Low. v40: NEW games default Low (init() in js/03, Yang 12 Dec 2026); this seeder only fills an absent field on a legacy save, which keeps its old implicit High — a saved setting is never overridden.
+    if (S.giEnabled == null) S.giEnabled = true; // v36 item 2: global illumination / shadow system. v40: NEW games default OFF (init() in js/03, Yang 12 Dec 2026); legacy saves with no field keep their old implicit ON — a saved setting is never overridden. The toggle lives in the Options dropdown (js/08).
+    if (S.batchEnabled == null) S.batchEnabled = true;
+    if (S.mcStartM == null) S.mcStartM = S.m; // v40 rebirth clock: legacy saves have no MC age — the 80-year cycle starts at load (flagged; no save-version bump, plain fields like S.batchEnabled)
+    if (S.rebirths == null) S.rebirths = 0;
+    // v40 defunct stamps: legacy bankrupt/delisted companies have no date — stamp at load, so they move to Defunct 5 years after first v40 load (flagged).
+    if (!S.delistedM) S.delistedM = {};
+    coIds().forEach(id => { const c = id === 'p' ? null : coOf(id);
+      if ((isDelisted(id) || (c && c.delisted)) && S.delistedM[id] == null) S.delistedM[id] = S.m;
+      if (c && c.bk && c.bkM == null) c.bkM = S.m; });
+    if (S.bkM == null && S.bk) S.bkM = S.m; // v40: geometry batching — ON by default; legacy saves get ON, so no save-version bump (save stays realty-sim v8). The toggle lives in the Options dropdown (js/08); OFF is the exact v39 render path.
     if (S.stkMacroTgt == null) S.stkMacroTgt = S.stkMacro != null ? S.stkMacro : macroSentDraw(); // v31 J2: macro target seed (legacy saves keep their last daily macro as the first target)
     if (S.tenderSeq == null) S.tenderSeq = 0; // v30: tender-offer id counter
     if (S.aiTenderM == null) S.aiTenderM = -99; // v30 J5: month of the last AI tender launch (at most 1 per month game-wide)
@@ -14354,7 +14780,8 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
   function maFinish(acq, tgt, kind, detail) {
     (S.tenders || []).filter(o => o.status === 'open' && (o.target === tgt || o.bidder === tgt)).forEach(o => killTender(o, 'the target was delisted in an LBO/merger')); // v30 J7(b): an open offer dies when its target delists — tendered shares are released, never moved
     if (acq === S.ctrl) unlockAch('acquire-competitor'); // v27: the Player-controlled company completed an LBO or merger acquiring another company — the target is delisted. A 51% takeover / CEO seat alone does NOT count.
-    S.delisted[tgt] = true;
+    S.delisted[tgt] = true; S.delistedM = S.delistedM || {}; S.delistedM[tgt] = S.m; // v40: Defunct Company stamp (5 years after delisting)
+    sanitizeCoSelectors(); // v40: stale stock-market selectors reset to a listed company
     if (S.ceo[tgt] === 'p') {
       S.ceo[tgt] = 'ai';
       if (S.ctrl === tgt) {
@@ -14796,6 +15223,148 @@ let tenderBidder = 'me', tenderTarget = 'c0', tenderPriceIn = 0, tenderPctSel = 
     return adj;
   }
 
+  // v40: Cost of Living Index from S.hist (rg/infl are annual rates,
+  // compounded monthly over the trailing window).
+  function costOfLivingIndex() {
+    const H = (S.hist || []).slice(-360);
+    let cumRent = 1, cumInfl = 1;
+    H.forEach(h => { cumRent *= 1 + (h.rg || 0) / 12; cumInfl *= 1 + (h.infl || 0) / 12; });
+    const index = cumInfl > 0 ? cumRent / cumInfl : 1;
+    return { months: H.length, cumRent: cumRent - 1, cumInfl: cumInfl - 1, index,
+      mult: cl(cumRent > 0 ? cumInfl / cumRent : 1, 0.5, 1.5) };
+  }
+  // v40: Rebirth & Estate Tax (Yang, 12 Dec 2026). Every 80 years the
+  // Main Character (18 at mcStartM) dies at 98 with no heir; a distant
+  // nephew/niece pizza delivery person inherits — closing the intro
+  // loop. 40% estate tax on personal cash (positive only; personal
+  // debt survives, judgement call) and on EVERY company ownership
+  // interest (taxed shares go to the General Public float, basis
+  // scales with the holding). Company name/ticker unchanged. If the
+  // tax drops the heir below 51% of the controlled company the CEO
+  // seat is KEPT until shareholder action (judgement call). The
+  // player names the new Main Character; the cycle repeats.
+  function checkRebirth() {
+    if (S.mcStartM == null || S.m - S.mcStartM < 960) return false;
+    const oldName = S.plName || 'You';
+    const cashTax = Math.max(0, S.pCash || 0) * 0.4;
+    S.pCash = (S.pCash || 0) - cashTax;
+    let shareTaxVal = 0;
+    Object.keys(S.pHold || {}).forEach(id => {
+      const held = S.pHold[id] || 0;
+      if (!(held > 0)) return;
+      const taxed = Math.floor(held * 0.4);
+      S.pHold[id] = held - taxed;
+      S.gpHold[id] = (S.gpHold[id] || 0) + taxed; // taxed shares to the GP float
+      if (S.pBasis[id] != null) S.pBasis[id] *= held ? (held - taxed) / held : 0;
+      shareTaxVal += taxed * stkPrice(id);
+    });
+    S.mcStartM = S.m;
+    S.rebirths = (S.rebirths || 0) + 1;
+    log(oldName + ' passed away at 98. A distant nephew/niece — a pizza delivery person, just as ' + oldName + ' once was — inherits the estate after 40% estate tax (' + fmt(cashTax) + ' on cash, ' + fmt(shareTaxVal) + ' in shares to the general public). The story begins again.', 'p');
+    const inp = 'width:100%;background:#0f172a;color:#e2e8f0;border:1px solid #263248;border-radius:8px;padding:6px 8px';
+    modal('Rebirth — a new Main Character',
+      '<p>' + oldName + ' has passed away at 98, without an heir. Everything — cash and company ownership — passes to a distant nephew/niece who delivers pizza, after <b>40% estate tax</b> (' + fmt(cashTax) + ' on personal cash; 40% of every shareholding to the general public, worth ' + fmt(shareTaxVal) + ').</p>'
+      + '<p>Name the new Main Character (the nephew/niece):<br><input id="heirName" maxlength="40" style="' + inp + '" placeholder="New name"></p>',
+      [['Begin again', () => {
+        const el = document.getElementById('heirName');
+        const n = el ? (el.value || '').trim() : '';
+        if (n) S.plName = n.slice(0, 40);
+        render();
+      }, 'g']]);
+    return true;
+  }
+  // v40: defunct companies (bankrupt/delisted 5+ years ago) and HNWI
+  // new-company formation motivation (Yang, 12 Dec 2026).
+  function coDefunctM(id) {
+    const c = id === 'p' ? null : coOf(id);
+    if (id === 'p') return S.bkM != null ? S.bkM : (isDelisted(id) ? (S.delistedM || {})[id] : null); // v40: S.bk stays false for the Player company (tick halt), bkM is the bankruptcy stamp
+    if (!c) return null;
+    if (c.bk) return c.bkM != null ? c.bkM : null;
+    if (c.delisted || isDelisted(id)) return (S.delistedM || {})[id] != null ? S.delistedM[id] : (c.delistedM != null ? c.delistedM : null);
+    return null;
+  }
+  function isDefunctCo(id) {
+    const m = coDefunctM(id);
+    return m != null && S.m - m >= 60;
+  }
+  function listedCoCount() {
+    return coIds().filter(id => !isDelisted(id) && !(id !== 'p' && coOf(id) && coOf(id).bk) && !(id === 'p' && S.bk)).length;
+  }
+  // Motivation multiplier: stronger below 7 listed, neutral (1.0) at
+  // 10, discouraged at 15 — piecewise-linear anchors (7,2.0) (10,1.0)
+  // (15,0.35), clamped [0.2, 2.5]; economy + macro sentiment scale it
+  // (judgement-call model, flagged).
+  function hnwiFormationMult() {
+    const n = listedCoCount();
+    let m;
+    if (n <= 7) m = 2.0 + (7 - n) * 0.15;
+    else if (n <= 10) m = 2.0 - (n - 7) * (1.0 / 3);
+    else if (n <= 15) m = 1.0 - (n - 10) * 0.13;
+    else m = Math.max(0.2, 0.35 - (n - 15) * 0.03);
+    m *= 1 + 0.4 * (S.eco || 0) + 0.8 * (S.stkMacro || 0);
+    return cl(m, 0.1, 3.0);
+  }
+  function hnwiFormationMonthly() {
+    if (listedCoCount() >= 20) return;
+    const mult = hnwiFormationMult();
+    for (const h of (S.hnwi || [])) {
+      if (h.role === 'ceo') continue;
+      if ((h.cash || 0) < 1000000) continue; // 20% of a $5m founding, as the Player path
+      if (Math.random() >= Math.min(0.02, 0.002 * mult)) continue;
+      const n = S.newCoCount || 0;
+      const id = 'n' + n, nw = 5000000, shares = 1000000, myShares = 200000;
+      h.cash -= 1000000;
+      h.hold = h.hold || {}; h.hold[id] = myShares;
+      h.basis = h.basis || {}; h.basis[id] = 1000000;
+      h.role = 'ceo'; h.co = id;
+      S.comp.push({ id, name: h.name.split(' ')[0] + ' Ventures ' + (n + 1), pers: 'Average', cash: nw, reserveCash: 0, debt: 0, rate: S.base + S.spr, mtd: z(), ytd: z(), lm: null, py: null, py2: null, ticker: 'NV' + (n + 1), col: NEW_CO_COLORS[n % NEW_CO_COLORS.length] });
+      S.coContrib = S.coContrib || {}; S.coContrib[id] = nw;
+      S.coIds.push(id);
+      S.sharesOut[id] = shares;
+      S.stk[id] = { price: 5, sent: 0, lastDiv: 0 };
+      S.gpHold[id] = shares - myShares;
+      S.ceo[id] = h.id;
+      S.divPol[id] = A.divDefault;
+      S.niHist[id] = []; S.divQ[id] = 0;
+      S.stkHist[id] = [{ m: S.m, price: 5 }];
+      S.stkPrev[id] = 5;
+      S.coHold[id] = {}; S.coBasis[id] = {}; S.coMtmGain[id] = 0;
+      S.isHist[id] = [];
+      S.eqCap[id] = { cap: A.eqCapPct * nw, used: 0 };
+      S.newCoCount = n + 1;
+      TICKER[id] = 'NV' + (n + 1); CC[id] = NEW_CO_COLORS[n % NEW_CO_COLORS.length];
+      log(h.name + ' founded ' + coNameOf(id) + ' (' + TICKER[id] + ') with ' + fmt(nw) + ' net worth — ' + listedCoCount() + ' listed companies now compete in the market.', 'c');
+      return; // at most one formation a month
+    }
+  }
+  // v40: AI demolition (Yang, 12 Dec 2026) — a multifamily building
+  // owned by a Company or the General Public for 5+ consecutive years
+  // with negative NOI for 10+ consecutive years has a 5% monthly
+  // chance of demolition. Player-controlled company excluded (the
+  // Player decides). Land retained by the owner; mortgage becomes a
+  // lien on the land (foreclosure path, as destroyBuilding).
+  function aiDemolitionMonthly() {
+    Object.values(S.b).forEach(b => {
+      if (b._own !== b.o) { b._own = b.o; b.ownSinceM = S.m; }
+      if (b.done || b.o === S.ctrl || b.o === 'p') return;
+      if (S.m % 12 === 0) b.negNoiYrs = ps(b).noi < 0 ? (b.negNoiYrs || 0) + 1 : 0;
+      if (S.m - (b.ownSinceM || S.m) < 60 || (b.negNoiYrs || 0) < 10) return;
+      if (Math.random() >= 0.05) return;
+      const k = K(b.x, b.y);
+      const owner = b.o === 'g' ? 'The general public' : coNameOf(b.o);
+      const retainedLandBasis = Math.max(0, Number(b.landBasis || (S.land[k] && S.land[k].basis) || 0));
+      releaseReserves(b.o, b);
+      if (b.o !== 'g') coPostWriteoff(b.o, Math.max(0, bookBasis(b) + renoCipNow(b) - retainedLandBasis));
+      const mort = Math.max(0, b.mort || 0);
+      S.land[k] = { x: b.x, y: b.y, o: b.o, basis: retainedLandBasis };
+      if (mort > 1 && b.o !== 'g') {
+        S.liens = S.liens || {};
+        S.liens[k] = { x: b.x, y: b.y, o: b.o, mort, mr: b.mr || (S.base + S.spr + A.mortPrem), mm: b.mm || null, fc: S.m + A.foreclosureMonths, cause: 'demolition', since: S.m };
+      }
+      delete S.b[k];
+      log(owner + ' decided to demolish its ' + b.u + '-unit building at ' + k + ' after a decade of negative NOI — to avoid further loss and decrease property tax. The vacant land is retained.', 'g');
+    });
+  }
 function monthly() {
     const s = S;
     s.lm = s.mtd;
@@ -14858,7 +15427,9 @@ function monthly() {
     coIds().forEach(id => { (S.stkHist[id] = S.stkHist[id] || []).push({ m: s.m, price: stkPrice(id) }); if (S.stkHist[id].length > 1200) S.stkHist[id].shift(); }); // v35 item 22: 100 years (was 360); v24: month-end price samples only (daily ticks are not stored)
     coMtm(); // v25: company cross-holding mark-to-market (prior-month prices) + stkPrev rollover
     checkPersonalLoans(); // v24: personal-loan maturity -> grace -> personal bankruptcy; v25: interest-driven negative cash also triggers grace
-    if (!S.hnwiPaused) { hnwiTradeMonthly(); coTradeMonthly(); hnwiCeoCheck(); maCheckAi(); eqRaiseAiMonthly(); aiTenderMonthly(); } // v25: HNWI trading, company trading, CEO challenges, AI M&A (paused by the test harness for determinism — S.hnwiPaused is never set by gameplay or UI); v26: AI equity raises (rare, need-gated); v30 J5: AI tender offers (a tender launch does NOT consume the M&A roll/cooldown — a separate path; maCheckAi is unchanged)
+    if (!S.hnwiPaused) { hnwiTradeMonthly(); coTradeMonthly(); hnwiCeoCheck(); maCheckAi(); eqRaiseAiMonthly(); aiTenderMonthly(); hnwiFormationMonthly(); } // v40: HNWI new-company formation
+    aiDemolitionMonthly(); // v40
+    checkRebirth(); // v40: 80-year rebirth/estate-tax clock // v25: HNWI trading, company trading, CEO challenges, AI M&A (paused by the test harness for determinism — S.hnwiPaused is never set by gameplay or UI); v26: AI equity raises (rare, need-gated); v30 J5: AI tender offers (a tender launch does NOT consume the M&A roll/cooldown — a separate path; maCheckAi is unchanged)
     checkBrokeUnemployed(); // v25: broke-unemployed warning (no separate game over — the pizza job is the path back)
 
     // Tax rates mean-revert slowly and stay within the requested statutory ranges.
@@ -14905,6 +15476,17 @@ function monthly() {
     const jobRatioDelta = cl(jobs() / Math.max(1, s.pop * 0.48) - 1, -0.15, 0.15);
     const rareBoomSpike = (s.eco > 0.75 && Math.random() < 0.08) ? 0.025 : 0;
     const sp = scenPg(); s.pg = sp != null ? sp : cl(0.0075 + 0.015 * s.eco + 0.03 * jobRatioDelta + rareBoomSpike + randn() * 0.0012, -0.025, 0.06); // v23 F: a recession/boom scenario sets population growth directly (-0.3%/yr / +1.5%/yr)
+    // v40 (Yang, 12 Dec 2026): Cost of Living Index — cumulative rent
+    // growth vs cumulative inflation, trailing 30 years (shorter
+    // window until 30 years of history exist). Rents outrunning
+    // inflation dampen population growth (people less willing to move
+    // here); inflation outrunning rents accelerate it. Multiplier =
+    // clamp((1+cumInfl)/(1+cumRent), 0.5, 1.5), applied sign-aware so
+    // a negative-growth month is never made more negative by a
+    // favourable index (judgement calls, flagged in the docs).
+    const col = costOfLivingIndex();
+    s.colIdx = col.index; s.colMult = col.mult;
+    s.pg = s.pg >= 0 ? s.pg * col.mult : s.pg / col.mult;
     s.pop *= 1 + s.pg / 12;
 
     // Complete buildings after 24-30 months and start 10-18 month lease-up from 5% occupancy
@@ -14918,6 +15500,8 @@ function monthly() {
         b.ls = s.m;
         b.lm = 10 + Math.floor(Math.random() * 9);
         if (b.o === S.ctrl) { log('Your new ' + b.u + '-unit building at ' + b.x + ',' + b.y + ' opened on schedule (leasing up from 5% occupancy).'); unlockAch('first-development'); if (b.u >= 1000) unlockAch('mega-development'); } // v23 G: first development = a building delivered (v27 B: the CONTROLLED company, was 'p' — the v27 review missed this site; v27: a 1,000+ unit delivery also unlocks Mega Development — "complete" is delivery, the same as First Development, not lease-up complete and not a renovation expansion)
+        else if (b.o === 'g') log('The general public completed its ' + b.u + '-unit development at ' + b.x + ',' + b.y + ' — now leasing up from 5% occupancy.', 'g'); // v40 (Yang, 10 Dec 2026): GP completions announced like GP starts (category 'g'); owner read at completion time (a building can change hands during construction)
+        else log(coNameOf(b.o) + ' completed its ' + b.u + '-unit development at ' + b.x + ',' + b.y + ' — now leasing up from 5% occupancy.', 'c'); // v40: competitor completions announced like competitor starts (category 'c', coNameOf falls back to the id); companies the Player founded/formerly controlled but does not currently control announce as competitors; achievements stay controlled-company-only
       }
     });
 
@@ -15470,6 +16054,8 @@ function monthly() {
     const s = S;
     const wasPlayerCeo = S.ceo[id] === 'p';
     if (id === 'p') {
+      s.bkM = s.m; // v40: stamp for the Defunct Company section (5 years after bankruptcy); S.bk itself stays false — tick() halts on it (company bankruptcy is not game over)
+      S.coHold['p'] = {}; S.coBasis['p'] = {}; // v40: investments liquidated to creditors — a bankrupt balance sheet holds no assets
       Object.values(s.b).forEach(b => { if (b.o === 'p') { b.o = 'g'; b.mort = 0; } });
       Object.values(s.land || {}).forEach(l => { if (l.o === 'p') l.o = 'g'; });
       Object.keys(s.liens || {}).forEach(k => { if (s.liens[k].o === 'p') delete s.liens[k]; });
@@ -15499,7 +16085,8 @@ function monthly() {
     }
     const c = s.comp.find(x => x.id === id);
     if (!c) return;
-    c.bk = true;
+    c.bk = true; c.bkM = s.m; // v40: Defunct Company stamp
+    S.coHold[id] = {}; S.coBasis[id] = {}; // v40: investments liquidated — bankrupt balance sheet holds no assets (creditor recovery is the GP liquidation of properties/land/cash, as before)
     Object.values(s.b).forEach(b => { if (b.o === id) { b.o = 'g'; b.mort = 0; } });
     Object.values(s.land || {}).forEach(l => { if (l.o === id) l.o = 'g'; });
     Object.keys(s.liens || {}).forEach(k => { if (s.liens[k].o === id) delete s.liens[k]; });
@@ -17117,6 +17704,23 @@ function monthly() {
      the game self-heals instead of staying white. No visual or
      gameplay change; Graphics mapping, GI toggle, static shadow map
      and lighting are v38 verbatim.
+     v40: geometry batching (Yang, 12 Dec 2026 — the city was
+     draw-call bound: ~10k-17k draw calls/frame in a mature city
+     at every Graphics quality, because each building asset is
+     dozens of unmerged meshes; his S25 measured 60 FPS batched
+     vs 6 FPS unbatched in the variation mockup). After buildCity()
+     assembles the city, batchCity() merges static meshes by
+     material in 2x2 spatial chunks (frustum culling preserved at
+     chunk granularity), combines InstancedMeshes sharing
+     geometry+material, and local-merges cars/clouds; animated
+     subtrees (park life, fountains, cranes, delivery fades,
+     Galleria dusk-swap windows), pick proxies and markers are
+     excluded. Detached sources go to a stash disposed under the
+     exact v39 rules, so the leak fix is preserved. Options
+     toggle "Batching: on/off", default ON, persisted as
+     S.batchEnabled (legacy saves read ON, save stays realty-sim
+     v8); OFF is the exact v39 render path. No FPS readout in the
+     normal UI.
      Pointer model (v15): two navigation modes — True 3D Navigation
      (default, left-drag pans reversed — the map moves opposite the
      drag, exactly as in Enhanced 2.5D — right-drag orbits like
@@ -17154,7 +17758,7 @@ function monthly() {
   const U = 13.5, CX = (W - 1) / 2, CY = (H - 1) / 2, VX = 480, VY = 345;
   // v11: initial zoom at launch (was 1) — a moderate zoom-in; Reset view
   // returns to this level.
-  const ZOOM0 = 1.5;
+  const ZOOM0 = 5.0; // v40 (Yang, 12 Dec 2026): default Zoom 5.0x (was 1.5x) — initial view and Reset view
   const V = { yaw: Math.PI / 4, tilt: 0.7, tt: 0.7, zoom: ZOOM0, ox: 0, oy: 0 };
   let NIGHT = 0, DAYNIGHT = true, BSTYLE = 0, RSTYLE = 0, RC = '#8a4b3a', ZB = 0;
   let hoverTile = null;
@@ -17193,7 +17797,7 @@ function monthly() {
   // 2.5 (a comfortable walking pace, now a brisk walk / light jog that
   // keeps up with slow traffic). Verified empirically in probe_v19.js
   // by sampling spawnCar() 20000 times (mean sp ≈ 1.35).
-  const SV_SPEED = 6.75;
+  const SV_SPEED = 13.5; // v40 (Yang, 12 Dec 2026): Street Level Main Character speed +100% (was 6.75)
   const SV = { active: false, x: 0, y: 0, yaw: Math.PI / 4, face: Math.PI / 4, keys: {}, walkPhase: 0, moving: false, prevV: null, zoom: 10 }; // v35 item 6: Street View zoom — default 10x, 6x-15x
   const GRC = ['#8a4b3a', '#59606b', '#7a5c3e'];
   const AW = ['#e11d48', '#0284c7', '#f59e0b'];
@@ -17287,6 +17891,14 @@ function monthly() {
   // park blocks rendered by assets (the buildCity tree pass +
   // procedural park loop skip those blocks). Cleared in disposeCity().
   let duskEntries = [], animTicks = [], duskSetters = [], parkAssetBlocks = new Set();
+  // v40 batching state (see batchCity below): detached-source stash
+  // for v39-compatible disposal, hidden singleton sources to restore
+  // on dispose, Galleria dusk-swap window meshes.
+  const BATCH_CHUNKS = 2;
+  let batchStash = null, pendingBatchStash = null, batchHiddenMeshes = [];
+  let duskSwapMeshes = new Set();
+  const batchOn = () => !(S && S.batchEnabled === false); // v40: default ON, legacy saves ON (seeded in js/04)
+  if (typeof window !== 'undefined') window.__batchStats = { last: null, toggleMs: null };
   // v33: sky — sun/moon display direction + visibility, written by
   // updateLights() from the fixed v31 sun direction and consumed by
   // anchorSkyDiscs(). Created in initGL (THREE must exist); null
@@ -17519,14 +18131,14 @@ function monthly() {
       renderer.shadowMap.autoUpdate = false;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping; // v35 item 2: the mockup's ACES grade (day exposure 1.06; updateLights drives it at night)
-      renderer.toneMappingExposure = 1.06;
+      renderer.toneMappingExposure = 1.0; // v40: day exposure 1.06 -> 1.00 (updateLights drives it at night, endpoint 0.95)
       const scene = new THREE.Scene();
       scene.background = new THREE.Color('#9fc3dd'); // v35 item 2: the mockup's day sky (updateLights lerps it to the mockup's night sky 0x0d1622)
       scene.fog = new THREE.Fog(0x9fc3dd, 2469, 5835); // v33: v31's 550/1300 scaled by city extent — v31 city 25 tiles x 10 m = 250 m, v33 city 17 x 66 m = 1122 m, ratio 4.488: 550 x 4.488 = 2468.4, 1300 x 4.488 = 5834.4, rounded UP to whole metres
       const camera = new THREE.PerspectiveCamera(48, 960 / 680, 1, 8000); // v32: far 8000 — the star dome sits at r 2600 (kept; v31's 2000 would clip it)
-      const hemi = new THREE.HemisphereLight(0xcfe5f5, 0x5c6650, 0.95); // v35 item 2: the mockup's hemisphere (day 0.95; night 0.11 in updateLights)
+      const hemi = new THREE.HemisphereLight(0xcfe5f5, 0x5c6650, 0.85); // v35 item 2: the mockup's hemisphere (day 0.95, v40: 0.85; night 0.11 in updateLights)
       scene.add(hemi);
-      const sun = new THREE.DirectionalLight(0xfff2dd, 2.2); // v35 item 2: the mockup's key sun (day 2.6; night 0.30 moonlight in updateLights) — v37 item 3: day 2.6 -> 2.2 (Yang: too bright during the day at Low with GI ON; judgment call, revert on request)
+      const sun = new THREE.DirectionalLight(0xfff2dd, 1.8); // v35 item 2: the mockup's key sun (day 2.6; night 0.30 moonlight in updateLights) — v37 item 3: day 2.6 -> 2.2; v40: day 2.2 -> 1.8 (Yang: GI-ON daytime still too bright)
       sun.castShadow = !LOW;
       sun.shadow.mapSize.set(2048, 2048);
       sun.shadow.camera.left = -400; sun.shadow.camera.right = 400; sun.shadow.camera.top = 400; sun.shadow.camera.bottom = -400;
@@ -17755,12 +18367,12 @@ function monthly() {
       const dayBg = new THREE.Color('#9fc3dd'), nightBg = new THREE.Color('#0d1622');
       R3.scene.background.lerpColors(dayBg, nightBg, NIGHT);
       R3.scene.fog.color.copy(R3.scene.background);
-      R3.sun.intensity = 2.2 - NIGHT * 1.9; // v37 item 3: day sun 2.6 -> 2.2 (night endpoint still 0.30); judgment call on Yang's "too bright during the day" — revert on request
+      R3.sun.intensity = 1.8 - NIGHT * 1.5; // v37 item 3: day sun 2.6 -> 2.2; v40: 2.2 -> 1.8 (Yang, 12 Dec 2026: GI-ON daytime still too bright; night endpoint still 0.30, GI-OFF rig untouched; judgment call — adjust on request)
       R3.sun.color.setHex(NIGHT > 0.5 ? 0x8fb4dd : 0xfff2dd);
-      R3.hemi.intensity = 0.95 - NIGHT * 0.84;
+      R3.hemi.intensity = 0.85 - NIGHT * 0.74; // v40: day hemi 0.95 -> 0.85 with the day-sun dim (night endpoint still 0.11)
       if (R3.amb) R3.amb.intensity = 0; // v36 item 2: no ambient while global illumination is ON (the v35 rig is hemi + sun + fill only)
       if (R3.fill) R3.fill.intensity = 0.4 - NIGHT * 0.35;
-      R3.renderer.toneMappingExposure = 1.06 - NIGHT * 0.11;
+      R3.renderer.toneMappingExposure = 1.0 - NIGHT * 0.05; // v40: day exposure 1.06 -> 1.00 with the day-sun dim (night endpoint still 0.95)
       const t = R3.camera.userData.target || [0, 0];
       R3.sun.position.set(t[0] + 520, 700, t[1] + 280);
       R3.sun.target.position.set(t[0], 0, t[1]);
@@ -17938,10 +18550,16 @@ function monthly() {
     res.mats.forEach(m => { if (!(protect && protect.mats.has(m)) && typeof m.dispose === 'function') safe(() => m.dispose()); });
   }
   function flushPendingDispose() {
-    if (!pendingDispose) return;
+    if (!pendingDispose && !pendingBatchStash) return;
     const old = pendingDispose; pendingDispose = null;
+    const oldStash = pendingBatchStash; pendingBatchStash = null;
+    // v40: the new city's detached-source stash is protected exactly
+    // like the new cityGroup; the old stash is disposed exactly like
+    // the old cityGroup (v39 semantics kept).
     const protect = sharedCacheResources(collectGpuResources(cityGroup));
-    disposeGpuResources(old, protect);
+    if (batchStash) collectGpuResources(batchStash, protect);
+    if (old) disposeGpuResources(old, protect);
+    if (oldStash) disposeGpuResources(oldStash, protect);
   }
   // v39: context-loss recovery (handlers registered in initGL).
   // onContextLost only preventDefaults (allowing restore) and flags
@@ -17958,6 +18576,10 @@ function monthly() {
     ctxLost = false;
     if (!R3) return;
     disposeGpuResources(R3.scene, null);
+    // v40: detached sources live outside the scene; dispose their
+    // stale GL handles too so they re-upload on restore.
+    if (batchStash) disposeGpuResources(batchStash, null);
+    if (pendingBatchStash) disposeGpuResources(pendingBatchStash, null);
     if (R3.sun && R3.sun.shadow.map) { try { R3.sun.shadow.map.dispose(); } catch (e) {} R3.sun.shadow.map = null; }
     shadowDirty = true; lastShadowTX = null; lastShadowTZ = null;
     applyGraphicsQuality(); // pixel ratio + shadow-map size for the current quality (also forces the rebuild below)
@@ -17975,6 +18597,13 @@ function monthly() {
     carGroups = []; peds = []; cranes = []; clouds = []; smokePuffs = []; fountains = []; airVolumes = []; airVolumeGroup = null; deliveryFades = []; // v32 step I: air volumes + delivery fades are per-city-build (fadedTiles is month-keyed, not cleared here)
     headMats = []; lampMats = [];
     duskEntries = []; animTicks = []; duskSetters = []; parkAssetBlocks.clear(); lastDuskBool = null; // v32: asset state is per-city-build
+    // v40: restore hidden singleton sources BEFORE the next build
+    // clones them (a clone must never inherit visible=false), and
+    // stash the detached sources for flushPendingDispose().
+    batchHiddenMeshes.forEach(m => { m.visible = true; });
+    batchHiddenMeshes = [];
+    pendingBatchStash = batchStash; batchStash = null;
+    duskSwapMeshes = new Set();
   }
 
   function instanced(geo, mat, mats4, colors) {
@@ -18027,6 +18656,9 @@ function monthly() {
     });
     (res.animated || []).forEach(a => { if (a && typeof a.update === 'function' && !animTicks.includes(a)) animTicks.push(a); });
     if (typeof res.setDusk === 'function' && !duskSetters.includes(res.setDusk)) duskSetters.push(res.setDusk);
+    // v40: res.windows (Galleria) swap material at dusk (swapDusk),
+    // so the batcher must leave those meshes unmerged.
+    (res.windows || []).forEach(w => duskSwapMeshes.add(w));
   }
   // v32 (ii): place one building asset group at (wx, wz), centred on
   // its parcel, at native scale (1 unit = 1 m — never scaled to fit).
@@ -18041,10 +18673,35 @@ function monthly() {
   function placeBuildingAsset(asset, wx, wz, tile, rotY) {
     if (typeof CREAssets === 'undefined' || !CREAssets) return false;
     let res;
-    try { res = asset.build(gfxQuality()); } catch (e) { return false; }
+    try { res = asset.build(gfxQuality(), tile); } catch (e) { return false; } // v40: tile seeds per-building variation (Pre-war Walkup); other assets ignore it
     if (!res || !res.group) return false;
     let grp = res.group;
-    if (grp.parent) grp = grp.clone(true);
+    // v40: while batching, clone the non-animated singletons
+    // (willow/office/industrial) even on first placement so the
+    // batcher can detach clone meshes without ever mutating the
+    // shared original. The animated singletons (galleria/cityhall/
+    // hospital) keep the original placed (their animation closures
+    // reference it); the batcher only hides their merged sources.
+    const batchClone = batchOn() && asset.id !== 'galleria' && asset.id !== 'cityhall' && asset.id !== 'hospital';
+    const isSingletonOrig = !grp.parent && !batchClone;
+    if (grp.parent || batchClone) grp = grp.clone(true);
+    grp.userData.__assetId = asset.id;
+    // v40 per-building Variation (Yang, 12 Dec 2026): seeded facade tint
+    // from lot coordinates, applied by the batcher as vertex colours at
+    // merge time (zero extra draw calls; source geometry/materials
+    // untouched). Residential stock varies most, civic landmarks least;
+    // the Pre-war Walkup carries its own richer variation and is exempt.
+    // With Batching OFF the city renders exactly as v39 (no tint).
+    if (tile && asset.id !== 'prewar-walkup') {
+      const strength = (asset.id === 'cityhall' || asset.id === 'hospital' || asset.id === 'galleria') ? 0.25
+        : (asset.id === 'office' || asset.id === 'industrial') ? 0.6 : 1;
+      const v = 1 + (hs(tile[0], tile[1], 45) - 0.5) * 0.22 * strength;
+      grp.userData.__varTint = [
+        v * (1 + (hs(tile[0], tile[1], 46) - 0.5) * 0.10 * strength),
+        v * (1 + (hs(tile[0], tile[1], 47) - 0.5) * 0.08 * strength),
+        v * (1 + (hs(tile[0], tile[1], 48) - 0.5) * 0.10 * strength)];
+    }
+    grp.userData.__singletonOrig = isSingletonOrig && !!asset.singleton;
     grp.position.set(wx, 0, wz);
     if (rotY !== undefined) grp.rotation.y = rotY; // v33 Q5: City Hall faces the Grand Park (see cityHallRotY) — set even when 0: the singleton group is shared across new games in one page session, so a stale rotation from the previous city must not survive
     grp.traverse(o => { if (o.isMesh) { o.castShadow = !LOW; o.receiveShadow = true; } }); // v35 item 2: asset meshes CAST shadows under the vE lighting (the mockup's assets cast; the hit-proxy box is added after this traverse, so it never casts). Legacy procedural meshes keep castShadow off (default) — only asset meshes cast.
@@ -18091,6 +18748,7 @@ function monthly() {
     if (!L || L.s !== 1) return null;
     const st = heightFor(b), yb = b.yb || START_YEAR;
     if (st <= 4) return yb < 1990 ? (CREAssets.brownstone || null) : (CREAssets.willow || null);
+    if (isPreWarWalkup(b)) return CREAssets.prewarWalkup || CREAssets.midrise || null; // v40: pre-1980 5-9 storeys, seeded half (js/01 isPreWarWalkup)
     if (st <= 9) return CREAssets.midrise || null;
     return CREAssets.glass || null;
   }
@@ -18155,6 +18813,7 @@ function monthly() {
     try { res = asset.build(gfxQuality()); } catch (e) { return false; }
     if (!res || !res.group) return false;
     const grp = res.group;
+    grp.userData.__assetId = kind; // v40 batching tag
     grp.position.set(wx, 0, wz);
     grp.traverse(o => { if (o.isMesh) { o.castShadow = !LOW; o.receiveShadow = true; } }); // v35 item 2: asset meshes CAST shadows under the vE lighting (the mockup's assets cast; the hit-proxy box is added after this traverse, so it never casts). Legacy procedural meshes keep castShadow off (default) — only asset meshes cast.
     // v37 item 4: people never cast shadows — a static shadow map
@@ -18224,6 +18883,569 @@ function monthly() {
       addTreeMesh(g, wx + sz * 0.32, wz - sz * 0.32, Math.floor(hs(p[0], p[1], 71) * 3), { tr: 0.3, th: 2.6, cr: 1.9, cy: 4.2, maxR: 1.9 });
     });
   }
+  // ---------------------------------------------------------------------------
+  // v40 BATCHING (Yang, 12 Dec 2026): merge static city geometry by
+  // material identity (+ cast/receive/renderOrder/frustumCulled/attribute
+  // signature + a 2x2 spatial chunk) into one mesh per group, baking world
+  // transforms into cloned geometry. Source meshes are detached into
+  // batchStash (never added to the scene) so the v39 disposal logic keeps
+  // working unchanged: flushPendingDispose() protects the new city's stash
+  // and disposes the old city's stash exactly like the old cityGroup.
+  // Animated / registry / pick / dusk-swap / invisible meshes are
+  // excluded and stay live. Transparent meshes merge by material like
+  // opaque ones (most glass is depthWrite:true; same-material panes
+  // rarely overlap, and merged geometry is offset to its chunk centre
+  // so transparent sort depth stays approximately right). Multi-material
+  // meshes merge per geometry group. InstancedMeshes with the same
+  // geometry+material merge into one InstancedMesh (instances combined,
+  // instancing preserved). Singleton-original groups
+  // (Galleria / City Hall / Hospital — the animated singletons) are never
+  // detached from: their merged sources are hidden (visible=false) and
+  // restored in disposeCity() before any clone is taken, so a clone can
+  // never inherit a hidden mesh. Non-animated singletons are cloned on
+  // placement while batching is on (placeBuildingAsset), so their originals
+  // are never mutated either. The Options toggle (S.batchEnabled,
+  // default ON) is the safety fallback to the exact v39 render path.
+  // ---------------------------------------------------------------------------
+  // (State declarations live with the other per-city registries above.)
+
+  // Detect animated subtrees empirically: snapshot every object's local
+  // transform + visibility + position-attribute version, run the asset
+  // animation callbacks at several (dt, t) steps, and mark whatever moved.
+  // This catches park walkers/dogs/swings/seesaw/ball/sheets, the Galleria
+  // and City Hall fountain jets, the hospital revolving door, and the City
+  // Hall flag cloth (vertex deformation — position version changes).
+  // Material-only animation (hospital beacon emissive, all dusk emissives)
+  // needs no exclusion: merged meshes share the material object, so the
+  // emissive lerp drives them exactly as it drove the sources. Side
+  // effect: walkers advance ~2.6 s and the revolving door turns a little
+  // at each rebuild — visually harmless.
+  function detectAnimatedRoots() {
+    const snap = new Map(), matSnap = new Map();
+    cityGroup.traverse(o => {
+      snap.set(o, [o.position.x, o.position.y, o.position.z,
+        o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w,
+        o.scale.x, o.scale.y, o.scale.z, o.visible ? 1 : 0,
+        (o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position)
+          ? o.geometry.attributes.position.version : -1]);
+    });
+    cityGroup.traverse(o => {
+      if (!o.isMesh || !o.material) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
+        if (m && !matSnap.has(m)) matSnap.set(m, [m.emissiveIntensity || 0, m.opacity == null ? 1 : m.opacity,
+          m.emissive ? m.emissive.getHex() : 0, m.color ? m.color.getHex() : 0]);
+      });
+    });
+    [[0.016, 1000], [0.37, 1000.37], [0.54, 1000.91], [1.72, 1002.63]].forEach(step => {
+      animTicks.forEach(a => { try { a.update(step[0], step[1]); } catch (e) {} });
+    });
+    const changed = new Set();
+    cityGroup.traverse(o => {
+      const s = snap.get(o);
+      if (!s) return;
+      const cur = [o.position.x, o.position.y, o.position.z,
+        o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w,
+        o.scale.x, o.scale.y, o.scale.z, o.visible ? 1 : 0,
+        (o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position)
+          ? o.geometry.attributes.position.version : -1];
+      for (let i = 0; i < cur.length; i++) if (cur[i] !== s[i]) { changed.add(o); break; }
+    });
+    const changedMats = new Set();
+    matSnap.forEach((v, m) => {
+      if ((m.emissiveIntensity || 0) !== v[0] || (m.opacity == null ? 1 : m.opacity) !== v[1] ||
+          (m.emissive ? m.emissive.getHex() : 0) !== v[2] || (m.color ? m.color.getHex() : 0) !== v[3]) {
+        changedMats.add(m);
+      }
+    });
+    return { roots: changed, mats: changedMats };
+  }
+  // Materials whose emissive/opacity/colour is animated (dusk registry,
+  // facade/lamp/headlight emissives, cloud fade, plus anything the probe
+  // catches changing — e.g. the hospital beacon pulse) must group by
+  // identity, never by property signature: a signature-merged mesh uses
+  // the first material of its group, so another material's animation
+  // would no longer reach it.
+  function animatedMaterials() {
+    const set = new Set();
+    duskEntries.forEach(r => { const m = r.e.m || r.e.material; if (m) set.add(m); });
+    windowMats.forEach(m => set.add(m));
+    lampMats.forEach(m => set.add(m));
+    headMats.forEach(m => set.add(m));
+    if (cloudMat) set.add(cloudMat);
+    return set;
+  }
+  const MAT_SIG_FIELDS = ['type', 'roughness', 'metalness', 'opacity', 'transparent', 'side',
+    'flatShading', 'depthWrite', 'depthTest', 'alphaTest', 'vertexColors', 'fog', 'toneMapped',
+    'envMapIntensity', 'clearcoat', 'clearcoatRoughness', 'ior', 'specularIntensity',
+    'sheen', 'sheenRoughness', 'transmission', 'thickness', 'attenuationDistance',
+    'iridescence', 'iridescenceIOR', 'bumpScale', 'aoMapIntensity', 'displacementScale',
+    'blending', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits', 'dithering'];
+  const MAT_SIG_COLOURS = ['color', 'emissive', 'specularColor', 'sheenColor', 'attenuationColor'];
+  const MAT_SIG_MAPS = ['map', 'emissiveMap', 'bumpMap', 'normalMap', 'roughnessMap',
+    'metalnessMap', 'aoMap', 'alphaMap', 'lightMap', 'envMap', 'displacementMap', 'clearcoatMap',
+    'clearcoatRoughnessMap', 'clearcoatNormalMap', 'sheenColorMap', 'sheenRoughnessMap',
+    'transmissionMap', 'thicknessMap', 'iridescenceMap', 'specularIntensityMap', 'specularColorMap'];
+  function materialKey(mat, animatedMats, cache) {
+    if (animatedMats.has(mat)) return 'id:' + mat.uuid;
+    let k = cache.get(mat);
+    if (k) return k;
+    if (mat.onBeforeCompile && THREE.Material && mat.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) {
+      k = 'id:' + mat.uuid;
+    } else {
+      const parts = MAT_SIG_FIELDS.map(f => mat[f] == null ? '' : String(mat[f]));
+      MAT_SIG_COLOURS.forEach(f => parts.push(mat[f] ? mat[f].getHexString() : ''));
+      MAT_SIG_MAPS.forEach(f => parts.push(mat[f] ? mat[f].uuid : ''));
+      if (mat.normalScale) parts.push(mat.normalScale.x + ',' + mat.normalScale.y);
+      if (mat.clearcoatNormalScale) parts.push(mat.clearcoatNormalScale.x + ',' + mat.clearcoatNormalScale.y);
+      k = 'sig:' + parts.join('|');
+    }
+    cache.set(mat, k);
+    return k;
+  }
+  // Content hash of a geometry (for merging InstancedMeshes whose
+  // geometries are distinct objects with identical contents — the asset
+  // Collectors create one per building). FNV-1a over attribute + index
+  // bytes; cached per geometry for the duration of one batch pass.
+  function geometryHash(geo, cache) {
+    let h = cache.get(geo);
+    if (h) return h;
+    let x = 0x811c9dc5;
+    const mix = (arr) => {
+      const words = new Uint32Array(arr.buffer, arr.byteOffset, Math.floor(arr.byteLength / 4));
+      for (let i = 0; i < words.length; i++) { x ^= words[i]; x = Math.imul(x, 0x01000193); }
+      const tail = arr.byteLength % 4;
+      if (tail) {
+        const bytes = new Uint8Array(arr.buffer, arr.byteOffset + arr.byteLength - tail, tail);
+        for (let i = 0; i < tail; i++) { x ^= bytes[i]; x = Math.imul(x, 0x01000193); }
+      }
+    };
+    Object.keys(geo.attributes).sort().forEach(n => {
+      const at = geo.attributes[n];
+      x ^= at.itemSize; x = Math.imul(x, 0x01000193);
+      if (at.array && at.array.buffer) mix(at.array);
+    });
+    if (geo.index && geo.index.array) mix(geo.index.array);
+    h = (x >>> 0).toString(36) + ':' + (geo.attributes.position ? geo.attributes.position.count : 0) +
+      ':' + (geo.index ? geo.index.count : 0);
+    cache.set(geo, h);
+    return h;
+  }
+
+  function batchCity() {
+    const t0 = performance.now();
+    const stats = { sourceMeshes: 0, sourceItems: 0, mergedMeshes: 0, groups: 0, singleGroupsKept: 0,
+      instancedSources: 0, instancedMerged: 0, instancedGroups: 0,
+      hiddenProxies: 0, prunedGroups: 0, animatedRoots: 0, excluded: {}, mergeMs: 0,
+      objectsBefore: 0, objectsAfter: 0, vertsMerged: 0, trisMerged: 0 };
+    if (!cityGroup) return stats;
+    cityGroup.traverse(() => stats.objectsBefore++);
+    cityGroup.updateMatrixWorld(true);
+    const detected = detectAnimatedRoots();
+    const animatedRoots = detected.roots;
+    stats.animatedRoots = animatedRoots.size;
+    const animatedMats = animatedMaterials();
+    detected.mats.forEach(m => animatedMats.add(m));
+    stats.animatedMats = animatedMats.size;
+    const matKeyCache = new Map(), geoHashCache = new Map();
+    cityGroup.updateMatrixWorld(true); // walkers etc. moved during the probe
+    const exclRoots = new Set(animatedRoots);
+    carGroups.forEach(g => exclRoots.add(g));
+    peds.forEach(p => exclRoots.add(p.grp));
+    clouds.forEach(c => exclRoots.add(c.g));
+    cranes.forEach(c => { if (c.crane) exclRoots.add(c.crane); });
+    smokePuffs.forEach(p => exclRoots.add(p.m));
+    fountains.forEach(f => { if (f.water && f.water.parent) exclRoots.add(f.water.parent); });
+    deliveryFades.forEach(f => { exclRoots.add(f.facadeGroup); exclRoots.add(f.frameGroup); });
+    if (airVolumeGroup) exclRoots.add(airVolumeGroup);
+    const pickSet = new Set(pickMeshes);
+    const groups = new Map(), instGroups = new Map();
+    const multiExpected = new Map(); // v40 resume guard: multi-material mesh -> visible segment count
+    const toDetach = [], toHide = [];
+    const bump = r => { stats.excluded[r] = (stats.excluded[r] || 0) + 1; };
+    const half = (W * TS) / 2, chunkSize = (W * TS) / BATCH_CHUNKS;
+    const chunkOf = (o) => {
+      const geo = o.geometry;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      const bb = geo.boundingBox, e = o.matrixWorld.elements;
+      const lx = (bb.min.x + bb.max.x) / 2, ly = (bb.min.y + bb.max.y) / 2, lz = (bb.min.z + bb.max.z) / 2;
+      const c = { x: e[0] * lx + e[4] * ly + e[8] * lz + e[12], z: e[2] * lx + e[6] * ly + e[10] * lz + e[14] };
+      const cx = Math.max(0, Math.min(BATCH_CHUNKS - 1, Math.floor((c.x + half) / chunkSize)));
+      const cz = Math.max(0, Math.min(BATCH_CHUNKS - 1, Math.floor((c.z + half) / chunkSize)));
+      return [cx, cz];
+    };
+    // One merge candidate: a whole mesh, or one geometry-group segment of
+    // a multi-material mesh (seg = {start, count} in index/vertex units).
+    // v40 Variation: vertex-colour tint clones, one per source material
+    // (shared by every varied building, so grouping/draw calls are
+    // unchanged). Animated materials (dusk emissive, lit windows, lamps)
+    // are never tinted — their emissive animation stays on the original.
+    const varMatCache = new Map();
+    const varMat = (mat) => {
+      if (mat.vertexColors) return mat;
+      let m = varMatCache.get(mat.uuid);
+      if (!m) { m = mat.clone(); m.vertexColors = true; varMatCache.set(mat.uuid, m); }
+      return m;
+    };
+    const addCandidate = (o, mat, seg, sing, varTint) => {
+      const varied = !!(varTint && !animatedMats.has(mat));
+      const geo = o.geometry;
+      const keep = ['position'];
+      if (geo.attributes.position.isInterleavedBufferAttribute ||
+          geo.attributes.position.array.constructor !== Float32Array ||
+          (geo.attributes.normal && (geo.attributes.normal.isInterleavedBufferAttribute ||
+            geo.attributes.normal.array.constructor !== Float32Array))) {
+        bump('interleaved/non-float'); return;
+      }
+      const needsNormal = mat.type !== 'MeshBasicMaterial' && !mat.flatShading;
+      if (needsNormal && geo.attributes.normal) keep.push('normal');
+      else if (needsNormal) { bump('no-normal'); return; }
+      // Keep only attributes the material can read, so grouping is not
+      // split by unused uv/color attributes.
+      const hasTex = !!(mat.map || mat.emissiveMap || mat.normalMap || mat.roughnessMap || mat.metalnessMap || mat.aoMap || mat.alphaMap || mat.bumpMap || mat.displacementMap || mat.lightMap);
+      if (hasTex && geo.attributes.uv) keep.push('uv');
+      if (varied || (mat.vertexColors && geo.attributes.color)) keep.push('color');
+      const sig = keep.map(n => {
+        if (n === 'color') return 'color:3:0:Float32Array'; // v40: colour always merged as float rgb (tint-synthesised where absent)
+        const at = geo.attributes[n];
+        return n + ':' + at.itemSize + ':' + (at.normalized ? 1 : 0) + ':' + at.array.constructor.name;
+      }).join('|');
+      const [cx, cz] = chunkOf(o);
+      const key = materialKey(mat, animatedMats, matKeyCache) + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) +
+        '|' + o.renderOrder + '|' + (o.frustumCulled === false ? 0 : 1) + '|' + cx + ',' + cz + '|' + sig + (varied ? '|var' : '');
+      let g = groups.get(key);
+      if (!g) {
+        g = { mat: varied ? varMat(mat) : mat, cast: !!o.castShadow, receive: !!o.receiveShadow, renderOrder: o.renderOrder,
+          frustumCulled: o.frustumCulled !== false, keep, cx, cz, items: [] };
+        groups.set(key, g);
+      }
+      g.items.push({ mesh: o, sing, seg, matrix: o.matrixWorld, varTint: varied ? varTint : null });
+    };
+    const addInstanced = (o, sing, varTint) => {
+      const varied = !!(varTint && !animatedMats.has(o.material));
+      const [cx, cz] = chunkOf(o);
+      const key = geometryHash(o.geometry, geoHashCache) + '|' + materialKey(o.material, animatedMats, matKeyCache) + '|' + (o.castShadow ? 1 : 0) +
+        (o.receiveShadow ? 1 : 0) + '|' + o.renderOrder + '|' + cx + ',' + cz +
+        '|' + (o.instanceColor || varied ? 1 : 0) + (varied ? '|var' : '');
+      let g = instGroups.get(key);
+      if (!g) {
+        g = { geo: o.geometry, mat: o.material, cast: !!o.castShadow, receive: !!o.receiveShadow,
+          renderOrder: o.renderOrder, hasColor: !!(o.instanceColor || varied), items: [] };
+        instGroups.set(key, g);
+      }
+      g.items.push({ mesh: o, sing, varTint: varied ? varTint : null });
+    };
+    const visit = (o, excl, invis, sing, varTint) => {
+      const v2 = (o.userData && o.userData.__varTint) || varTint;
+      const e2 = excl || exclRoots.has(o);
+      const i2 = invis || o.visible === false;
+      const s2 = sing || !!(o.userData && o.userData.__singletonOrig);
+      if (o.isMesh) {
+        const mat = o.material;
+        // Invisible hit proxies (current pick proxies + inherited clones
+        // of them inside singleton clones): colourWrite off, opacity 0,
+        // yet still a draw call each in v39. Hide them; raycasting does
+        // not check visibility, so picking is unchanged (verified in rig).
+        if (mat && !Array.isArray(mat) && mat.transparent && mat.opacity === 0 && mat.colorWrite === false) {
+          toHide.push(o); stats.hiddenProxies++;
+        } else if (e2) bump('animated/registry');
+        else if (i2) {
+          bump('invisible');
+          // Quality-shed detail (dormers/balconies/detail groups) stays
+          // invisible until the next rebuild, so detach it from the
+          // render tree entirely (traversal cost) — never inside a
+          // singleton-original subtree, whose visibility the asset's
+          // applyQuality owns.
+          if (!s2 && !pickSet.has(o)) toDetach.push(o);
+        }
+        else if (pickSet.has(o)) bump('pick');
+        else if (duskSwapMeshes.has(o)) bump('dusk-swap');
+        else if (!mat) bump('no-material');
+        else if (o.isSkinnedMesh || o.morphTargetInfluences) bump('skinned/morph');
+        else if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) bump('no-position');
+        else if (o.isInstancedMesh) {
+          if (Array.isArray(mat)) bump('instanced-multi-material');
+          else if (mat.visible === false) bump('material-invisible');
+          else addInstanced(o, s2, v2);
+        } else if (Array.isArray(mat)) {
+          const geo = o.geometry;
+          if (!geo.groups || !geo.groups.length) bump('multi-material-no-groups');
+          else { multiExpected.set(o, geo.groups.filter(gr => mat[gr.materialIndex] && mat[gr.materialIndex].visible !== false).length); geo.groups.forEach(gr => {
+            const m = mat[gr.materialIndex];
+            if (!m || m.visible === false) { bump('material-invisible'); return; }
+            addCandidate(o, m, { start: gr.start, count: gr.count }, s2, v2);
+          }); }
+        } else if (mat.visible === false) bump('material-invisible');
+        else addCandidate(o, mat, null, s2, v2);
+      }
+      (o.children || []).slice().forEach(ch => visit(ch, e2, i2, s2, v2));
+    };
+    visit(cityGroup, false, false, false, null);
+    // v40 resume guard (City Map Mockup missing-walls family): a
+    // multi-material mesh is split per geometry group, but
+    // registerSource() detaches/hides the WHOLE source once any
+    // segment merges. If another segment was rejected or sits in a
+    // singleton group (kept unmerged), that segment would silently
+    // disappear with the source. Exclude such a mesh from batching
+    // entirely unless every visible segment merges.
+    stats.multiMaterialGuard = 0;
+    if (multiExpected.size) {
+      const byMesh = new Map();
+      groups.forEach(g => g.items.forEach(it => {
+        if (!multiExpected.has(it.mesh)) return;
+        if (!byMesh.has(it.mesh)) byMesh.set(it.mesh, { segs: 0, gs: [] });
+        const rec = byMesh.get(it.mesh); rec.segs++;
+        if (!rec.gs.includes(g)) rec.gs.push(g);
+      }));
+      multiExpected.forEach((expected, mesh) => {
+        const rec = byMesh.get(mesh) || { segs: 0, gs: [] };
+        const gs = rec.gs;
+        if (rec.segs === expected && gs.every(g => g.items.length >= 2)) return;
+        gs.forEach(g => { g.items = g.items.filter(it => it.mesh !== mesh); });
+        stats.multiMaterialGuard++; bump('multi-material-guard');
+      });
+    }
+    const batchGroup = new THREE.Group();
+    const detachedOnce = new Set();
+    batchGroup.userData.__batchGroup = true;
+    const stash = new THREE.Group();
+    batchStash = stash;
+    // Bake a list of items (mesh + optional geometry-group segment +
+    // matrix) into one merged BufferGeometry, offset by (ox, oz).
+    const mergeItems = (items, keep, ox, oz) => {
+      let totalVerts = 0, totalIdx = 0;
+      items.forEach(it => {
+        const geo = it.mesh.geometry;
+        totalVerts += geo.attributes.position.count;
+        totalIdx += it.seg ? it.seg.count : (geo.index ? geo.index.count : geo.attributes.position.count);
+      });
+      const arrays = {};
+      keep.forEach(n => {
+        if (n === 'color') { arrays[n] = new Float32Array(totalVerts * 3); return; } // v40 variation
+        const src = items[0].mesh.geometry.attributes[n];
+        arrays[n] = new src.array.constructor(totalVerts * src.itemSize);
+      });
+      const index = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
+      let vOff = 0, iOff = 0;
+      const nm = new THREE.Matrix3();
+      items.forEach(it => {
+        const mesh = it.mesh, geo = mesh.geometry, mw = it.matrix, e = mw.elements;
+        const pos = geo.attributes.position, pa = pos.array, out = arrays.position;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pa[i * 3], y = pa[i * 3 + 1], z = pa[i * 3 + 2], j = (vOff + i) * 3;
+          out[j] = e[0] * x + e[4] * y + e[8] * z + e[12] - ox;
+          out[j + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+          out[j + 2] = e[2] * x + e[6] * y + e[10] * z + e[14] - oz;
+        }
+        if (arrays.normal) {
+          nm.getNormalMatrix(mw);
+          const ne = nm.elements, na = geo.attributes.normal.array, nout = arrays.normal;
+          for (let i = 0; i < pos.count; i++) {
+            const x = na[i * 3], y = na[i * 3 + 1], z = na[i * 3 + 2], j = (vOff + i) * 3;
+            const nx = ne[0] * x + ne[3] * y + ne[6] * z;
+            const ny = ne[1] * x + ne[4] * y + ne[7] * z;
+            const nz = ne[2] * x + ne[5] * y + ne[8] * z;
+            const inv = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+            nout[j] = nx * inv; nout[j + 1] = ny * inv; nout[j + 2] = nz * inv;
+          }
+        }
+        keep.forEach(n => {
+          if (n === 'position' || n === 'normal') return;
+          if (n === 'color') {
+            // v40 Variation: existing vertex colour x seeded tint, or the
+            // tint alone where the source had no colour attribute.
+            const at = geo.attributes.color, out = arrays.color, tint = it.varTint;
+            for (let i = 0; i < pos.count; i++) {
+              const j = (vOff + i) * 3;
+              if (at) {
+                const k = i * at.itemSize;
+                out[j] = at.array[k] * (tint ? tint[0] : 1);
+                out[j + 1] = at.array[k + 1] * (tint ? tint[1] : 1);
+                out[j + 2] = at.array[k + 2] * (tint ? tint[2] : 1);
+              } else {
+                out[j] = tint ? tint[0] : 1; out[j + 1] = tint ? tint[1] : 1; out[j + 2] = tint ? tint[2] : 1;
+              }
+            }
+            return;
+          }
+          const at = geo.attributes[n];
+          arrays[n].set(at.array.subarray(0, pos.count * at.itemSize), vOff * at.itemSize);
+        });
+        const flip = mw.determinant() < 0; // mirrored scale: keep winding (and face culling) correct
+        const segStart = it.seg ? it.seg.start : 0;
+        const segCount = it.seg ? it.seg.count : (geo.index ? geo.index.count : pos.count);
+        if (geo.index) {
+          const ia = geo.index.array;
+          for (let i = 0; i < segCount; i += 3) {
+            index[iOff + i] = vOff + ia[segStart + i];
+            index[iOff + i + 1] = vOff + ia[segStart + i + (flip ? 2 : 1)];
+            index[iOff + i + 2] = vOff + ia[segStart + i + (flip ? 1 : 2)];
+          }
+        } else {
+          for (let i = 0; i < segCount; i += 3) {
+            index[iOff + i] = vOff + segStart + i;
+            index[iOff + i + 1] = vOff + segStart + i + (flip ? 2 : 1);
+            index[iOff + i + 2] = vOff + segStart + i + (flip ? 1 : 2);
+          }
+        }
+        iOff += segCount;
+        vOff += pos.count;
+      });
+      const merged = new THREE.BufferGeometry();
+      keep.forEach(n => {
+        if (n === 'color') { merged.setAttribute(n, new THREE.BufferAttribute(arrays[n], 3, false)); return; }
+        const src = items[0].mesh.geometry.attributes[n];
+        merged.setAttribute(n, new THREE.BufferAttribute(arrays[n], src.itemSize, src.normalized));
+      });
+      merged.setIndex(new THREE.BufferAttribute(index, 1));
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+      return { geometry: merged, totalVerts, totalIdx };
+    };
+    const registerSource = (mesh, sing) => {
+      if (detachedOnce.has(mesh)) return;
+      detachedOnce.add(mesh);
+      if (sing) toHide.push(mesh); else toDetach.push(mesh);
+      stats.sourceMeshes++;
+    };
+    const tCollect = performance.now();
+    stats.collectMs = Math.round((tCollect - t0) * 10) / 10;
+    groups.forEach(g => {
+      if (g.items.length < 2) { stats.singleGroupsKept++; return; } // merging one mesh saves nothing
+      // Bake relative to the chunk centre; the merged mesh sits there, so
+      // its sort depth (transparent pass) and bounds stay approximately
+      // where its geometry is.
+      const ox = -half + (g.cx + 0.5) * chunkSize, oz = -half + (g.cz + 0.5) * chunkSize;
+      const { geometry, totalVerts, totalIdx } = mergeItems(g.items, g.keep, ox, oz);
+      g.items.forEach(it => { registerSource(it.mesh, it.sing); stats.sourceItems++; });
+      const mm = new THREE.Mesh(geometry, g.mat);
+      mm.castShadow = g.cast; mm.receiveShadow = g.receive;
+      mm.renderOrder = g.renderOrder; mm.frustumCulled = g.frustumCulled;
+      mm.position.set(ox, 0, oz);
+      mm.matrixAutoUpdate = false; mm.updateMatrix();
+      mm.userData.__merged = true;
+      batchGroup.add(mm);
+      stats.mergedMeshes++; stats.groups++;
+      stats.vertsMerged += totalVerts; stats.trisMerged += totalIdx / 3;
+    });
+    // Combine InstancedMeshes sharing geometry+material+chunk into one
+    // InstancedMesh (instance matrices baked to world space). Instancing
+    // is preserved; only the per-building repetition collapses.
+    instGroups.forEach(g => {
+      if (g.items.length < 2) { stats.singleGroupsKept++; return; }
+      let total = 0;
+      g.items.forEach(it => { total += it.mesh.count; });
+      const im = new THREE.InstancedMesh(g.geo, g.mat, total);
+      im.castShadow = g.cast; im.receiveShadow = g.receive; im.renderOrder = g.renderOrder;
+      const tmpM = new THREE.Matrix4(), tmpC = new THREE.Color();
+      let n = 0;
+      g.items.forEach(it => {
+        const mesh = it.mesh;
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, tmpM);
+          tmpM.premultiply(mesh.matrixWorld);
+          im.setMatrixAt(n, tmpM);
+          if (g.hasColor) {
+            if (mesh.instanceColor) mesh.getColorAt(i, tmpC); else tmpC.setRGB(1, 1, 1);
+            if (it.varTint) tmpC.multiply(new THREE.Color(it.varTint[0], it.varTint[1], it.varTint[2])); // v40 variation
+            im.setColorAt(n, tmpC);
+          }
+          n++;
+        }
+        if (!detachedOnce.has(mesh)) {
+          detachedOnce.add(mesh);
+          if (it.sing) toHide.push(mesh); else toDetach.push(mesh);
+          stats.instancedSources++;
+        }
+      });
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      if (typeof im.computeBoundingSphere === 'function') im.computeBoundingSphere();
+      else im.frustumCulled = false;
+      im.matrixAutoUpdate = false; im.updateMatrix();
+      im.userData.__merged = true;
+      batchGroup.add(im);
+      stats.instancedMerged++; stats.instancedGroups++; stats.mergedMeshes++;
+    });
+    // Local merge inside moving roots whose children are static: cars
+    // (8 meshes -> 4: body, cabin, headlights, wheels) and clouds
+    // (~4.5 puffs -> 1). Merged in root-local space; the root keeps
+    // moving exactly as before.
+    const localMerge = (root) => {
+      root.updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+      const lg = new Map();
+      root.traverse(o => {
+        if (!o.isMesh || o.isInstancedMesh || !o.material || Array.isArray(o.material)) return;
+        if (o.visible === false || animatedRoots.has(o)) return;
+        const geo = o.geometry;
+        if (!geo || !geo.attributes || !geo.attributes.position) return;
+        const keep = ['position'];
+        const needsNormal = o.material.type !== 'MeshBasicMaterial' && !o.material.flatShading;
+        if (needsNormal && geo.attributes.normal) keep.push('normal');
+        else if (needsNormal) return;
+        const key = materialKey(o.material, animatedMats, matKeyCache) + '|' +
+          (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0) + '|' + o.renderOrder + '|' + keep.join(',');
+        let g = lg.get(key);
+        if (!g) {
+          g = { mat: o.material, cast: !!o.castShadow, receive: !!o.receiveShadow,
+            renderOrder: o.renderOrder, keep, items: [] };
+          lg.set(key, g);
+        }
+        g.items.push({ mesh: o, sing: false, seg: null,
+          matrix: new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld) });
+      });
+      lg.forEach(g => {
+        if (g.items.length < 2) return;
+        const { geometry } = mergeItems(g.items, g.keep, 0, 0);
+        g.items.forEach(it => registerSource(it.mesh, false));
+        const mm = new THREE.Mesh(geometry, g.mat);
+        mm.castShadow = g.cast; mm.receiveShadow = g.receive; mm.renderOrder = g.renderOrder;
+        mm.userData.__merged = true;
+        root.add(mm);
+        stats.localMerged = (stats.localMerged || 0) + 1;
+      });
+    };
+    carGroups.forEach(localMerge);
+    clouds.forEach(c => localMerge(c.g));
+    if (stats.mergedMeshes) cityGroup.add(batchGroup);
+    toDetach.forEach(m => { if (m.parent) m.parent.remove(m); stash.add(m); });
+    toHide.forEach(m => { if (m.visible) { m.visible = false; batchHiddenMeshes.push(m); } });
+    // Prune groups left empty by detaching (traversal cost), never inside
+    // a singleton-original subtree and never a registry root.
+    const prune = (o, sing) => {
+      const s2 = sing || !!(o.userData && o.userData.__singletonOrig);
+      (o.children || []).slice().forEach(ch => prune(ch, s2));
+      if (!s2 && o !== cityGroup && o.parent && !o.isMesh && !o.isLine && !o.isPoints && !o.isSprite &&
+          o.children.length === 0 && !exclRoots.has(o)) {
+        o.parent.remove(o); stats.prunedGroups++;
+      }
+    };
+    prune(cityGroup, false);
+    cityGroup.traverse(() => stats.objectsAfter++);
+    stats.mergeMs = Math.round((performance.now() - t0) * 10) / 10;
+    if (typeof window !== 'undefined' && window.__batchStats) window.__batchStats.last = stats;
+    return stats;
+  }
+
+  // v40: Batching toggle (Options dropdown) — flips S.batchEnabled
+  // (persisted like S.giEnabled, seeded in js/04, saved with the game;
+  // legacy saves read ON, so no save-version bump), updates its label,
+  // and rebuilds the city live (the same rebuild a month change
+  // triggers). Default ON; OFF is the safety fallback to the exact
+  // v39 render path.
+  function toggleBatching() {
+    if (!S) return;
+    S.batchEnabled = !batchOn();
+    const b = $('batchBtn');
+    if (b) b.textContent = 'Batching: ' + (batchOn() ? 'on' : 'off');
+    lastSig = '';
+    const t0 = performance.now();
+    draw();
+    if (typeof window !== 'undefined' && window.__batchStats) {
+      window.__batchStats.toggleMs = Math.round((performance.now() - t0) * 10) / 10;
+    }
+  }
+
   function buildCity() {
     shadowDirty = true; // v37 item 1: the city was rebuilt, so the static shadow map is stale — maybeRefreshShadowMap() re-renders it on the next frame
     disposeCity();
@@ -18656,6 +19878,7 @@ function monthly() {
       g.add(cg); clouds.push({ g: cg, sp: 1.1 + ((i * 31) % 14) / 10 });
     }
     ensureCars();
+    if (batchOn()) batchCity(); // v40: merge static geometry by material (see batchCity)
     flushPendingDispose(); // v39: release the previous city's GPU resources now the new city is built (shared resources protected — see disposeCity)
   }
 
@@ -21004,6 +22227,8 @@ function monthly() {
         + '<button class="g" onclick="closeOptionsMenu(); startTour(true)">Tutorial</button>' // v22 A: replay the guided tour any time (now inside the Options menu)
         + '<label class="opts-gfx">Graphics: <select id="gfxSel" onchange="setGraphics(this.value);this.blur()" aria-label="Graphics quality">' + ['ultra', 'high', 'medium', 'low'].map(q => '<option value="' + q + '"' + ((S.gfxQuality || 'high') === q ? ' selected' : '') + '>' + q[0].toUpperCase() + q.slice(1) + '</option>').join('') + '</select></label>' // v33: Graphics quality moved here from the deleted City row 2 (item 3); the select's value is synced on every header render below (J6 — the header is built once and updated in place)
         + '<button class="g" id="giBtn" onclick="toggleGlobalIllum()">Global illumination: ' + (S.giEnabled === false ? 'off' : 'on') + '</button>' // v36 item 2: global illumination / shadow system toggle — ON is the v35 vE lighting with shadows, OFF restores the v33 lighting at every quality; the label is synced on every header render below, like #gfxSel
+        + '<button class="g" id="batchBtn" onclick="toggleBatching()">Batching: ' + (S.batchEnabled === false ? 'off' : 'on') + '</button>' // v40: geometry batching toggle — ON merges static city geometry by material to cut draw calls, OFF is the exact v39 render path (safety fallback); default ON, persisted as S.batchEnabled; the label is synced on every header render below, like #giBtn
+        + '<button class="g" id="dayBtn" onclick="toggleDayNight()">Day/night cycle: on</button>' // v40 (Yang, 12 Dec 2026): day/night cycle button moved here from Misc Options (not duplicated)
         + '</div></span>'
         + '<span class="mut" id="autosaveLine" style="align-self:center">' + autosaveLineText() + '</span>' // v27: last auto-save time, discreetly next to Save/Load
         + '</div>'
@@ -21019,6 +22244,8 @@ function monthly() {
     if (al) al.textContent = autosaveLineText(); // v27: keep the auto-save line current without rebuilding the header
     const gs = hdrEl.querySelector('#gfxSel'); if (gs) gs.value = S.gfxQuality || 'high'; // v33 J6: sync the Options-menu Graphics select on every render (the header is built once and updated in place)
     const gb = hdrEl.querySelector('#giBtn'); if (gb) gb.textContent = 'Global illumination: ' + (S.giEnabled === false ? 'off' : 'on'); // v36 item 2: sync the global-illumination toggle label on every render (same pattern as #gfxSel)
+    const bb = hdrEl.querySelector('#batchBtn'); if (bb) bb.textContent = 'Batching: ' + (S.batchEnabled === false ? 'off' : 'on'); // v40: sync the batching toggle label on every render (same pattern as #giBtn)
+    const db = hdrEl.querySelector('#dayBtn'); if (db && typeof DAYNIGHT !== 'undefined') db.textContent = 'Day/night cycle: ' + (DAYNIGHT ? 'on' : 'off'); // v40: moved from Misc Options; label synced like #giBtn
     if (bannerEl) bannerEl.textContent = bannerTxt;
   }
 
@@ -21390,7 +22617,7 @@ function monthly() {
     // is read from CHAR_GENDER on every render, so it can never drift.
     const aboutYouCard = '<div class="card home-card" id="aboutYou"><h3>About You</h3>'
       + '<div class="row" style="margin-bottom:6px;align-items:center;flex-wrap:wrap"><span class="mut">Main Character Gender:</span>'
-      + ['male', 'female', 'neutral'].map(g => '<button class="g' + (CHAR_GENDER === g ? ' on' : '') + '" data-g="' + g + '" onclick="setCharGender(\'' + g + '\')">Character: ' + (g === 'male' ? 'Male' : g === 'female' ? 'Female' : 'Gender-neutral') + '</button>').join('')
+      + '<select id="genderSel" onchange="setCharGender(this.value);render()" aria-label="Main Character Gender">' + ['male', 'female', 'neutral'].map(g => '<option value="' + g + '"' + (CHAR_GENDER === g ? ' selected' : '') + '>' + (g === 'male' ? 'Male' : g === 'female' ? 'Female' : 'Gender-neutral') + '</option>').join('') + '</select>' // v40 (Yang, 12 Dec 2026): gender selector is a dropdown (was three buttons); the Net Worth pixel art follows the choice (homeFigureHtml)
       + '</div>'
       + '<div class="row" style="margin-bottom:6px"><button class="g" onclick="playerNameModal()">Edit my name &amp; company</button></div>'
       + tickerEditHtml() + '</div>';
@@ -21440,8 +22667,16 @@ function monthly() {
   function homeFigureHtml() {
     const mo = homeMood();
     const mouth = mo.mood === 'happy' ? ['...MM....MM...', '....MMMMMM....'] : mo.mood === 'sad' ? ['....MMMMMM....', '...MM....MM...'] : ['..............', '....MMMMMM....'];
-    const rows = ['....HHHHHH....', '...HHHHHHHH...', '...HHHHHHHH...', '....SSSSSS....', '....SESSES....', '....SSSSSS....', mouth[0], mouth[1], '.....SSSS.....', '...WWWWWWWW...', '...BBWTTWBB...', '..BBBBTTBBBB..', '..BBBBTTBBBB..', '..BBBBTTBBBB..', '.ABBBBBBBBBA.', '.ABBBBBBBBBA.', '.ABBBBBBBBBA.', '....BBBBBB....', '....PP..PP....', '....PP..PP....', '....PP..PP....', '...FFF..FFF...'];
-    const cols = { H: '#3b2f2f', S: '#f2c89b', E: '#1f2937', M: '#7f1d1d', B: '#2563b8', P: '#c2a878', F: '#6b4226', W: '#f8fafc', T: '#991b1b', A: '#1e40af' };
+    // v40 (Yang, 12 Dec 2026): the Net Worth pixel art follows the
+    // Main Character Gender — Male: suit + tie; Female: long hair,
+    // blouse, skirt; Gender-neutral: in-between (medium hair, open
+    // collar, no tie). Same grid/palette family as the intro art.
+    const rows = CHAR_GENDER === 'female'
+      ? ['....HHHHHH....', '..HHHHHHHHHH..', '..HHHHHHHHHH..', '..HHSSSSSSHH..', '..HHSESSESHH..', '..HHSSSSSSHH..', '..H' + mouth[0].slice(3, 11) + 'H..', '..H' + mouth[1].slice(3, 11) + 'H..', '..HH.SSSS.HH..', '...WWWWWWWW...', '..BBBBBBBBBB..', '..BBBBBBBBBB..', '..BBBBBBBBBB..', '.ABBBBBBBBBA.', '.ABBBBBBBBBA.', '....BBBBBB....', '...PPPPPPPP...', '..PPPPPPPPPP..', '....PP..PP....', '....PP..PP....', '....PP..PP....', '...FFF..FFF...']
+      : CHAR_GENDER === 'neutral'
+      ? ['....HHHHHH....', '...HHHHHHHH...', '..HHHHHHHHHH..', '....SSSSSS....', '....SESSES....', '....SSSSSS....', mouth[0], mouth[1], '.....SSSS.....', '...WWWWWWWW...', '...BBWWWWBB...', '..BBBBBBBBBB..', '..BBBBBBBBBB..', '..BBBBBBBBBB..', '.ABBBBBBBBBA.', '.ABBBBBBBBBA.', '.ABBBBBBBBBA.', '....BBBBBB....', '....PP..PP....', '....PP..PP....', '....PP..PP....', '...FFF..FFF...']
+      : ['....HHHHHH....', '...HHHHHHHH...', '...HHHHHHHH...', '....SSSSSS....', '....SESSES....', '....SSSSSS....', mouth[0], mouth[1], '.....SSSS.....', '...WWWWWWWW...', '...BBWTTWBB...', '..BBBBTTBBBB..', '..BBBBTTBBBB..', '..BBBBTTBBBB..', '.ABBBBBBBBBA.', '.ABBBBBBBBBA.', '.ABBBBBBBBBA.', '....BBBBBB....', '....PP..PP....', '....PP..PP....', '....PP..PP....', '...FFF..FFF...'];
+    const cols = { H: '#3b2f2f', S: '#f2c89b', E: '#1f2937', M: '#7f1d1d', B: CHAR_GENDER === 'female' ? '#0f766e' : CHAR_GENDER === 'neutral' ? '#6d28d9' : '#2563b8', P: '#c2a878', F: '#6b4226', W: '#f8fafc', T: '#991b1b', A: CHAR_GENDER === 'female' ? '#115e59' : CHAR_GENDER === 'neutral' ? '#5b21b6' : '#1e40af' };
     let rects = '';
     rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) { const ch = row[x]; if (cols[ch]) rects += '<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="' + cols[ch] + '"/>'; } });
     const sky = mo.mood === 'happy' ? '#bfdbfe' : mo.mood === 'sad' ? '#94a3b8' : '#dbeafe';
@@ -22289,12 +23524,22 @@ function monthly() {
   }
   // v29 item 15: the HNWI table, moved here from the Stock Market tab — rendered by the Competitor Persons sub-tab (and nowhere else). Paged like the market table (item 14): page 1 Investor / Role / Personal cash, page 2 Investor / Holdings value / Personal net worth / Holdings.
   function hnwiCardHtml() {
-    const p1 = (S.hnwi || []).map(h => tr(h.name, h.role === 'ceo' && h.co ? 'CEO of ' + coNameOf(h.co) + ' (' + tickerOf(h.co) + ')' : 'Professional investor', fmt(h.cash || 0))).join('');
-    const p2 = (S.hnwi || []).map(h => {
-      const held = Object.entries(h.hold || {}).filter(kv => kv[1] > 0).map(kv => tickerOf(kv[0]) + ' ' + kv[1].toLocaleString()).join(', ') || '—';
-      return tr(h.name, fmt(hnwiHoldVal(h)), '<b>' + fmt(hnwiNW(h)) + '</b>', held);
-    }).join('');
-    return '<div class="card sc"><h3>High-Net-Worth Investors (HNWIs) — 14 ' + helpBtn('mkt-hnwi') + '</h3>'
+    // v40 (Yang, 12 Dec 2026): the Player joins the HNWI ranking,
+    // sorted by personal net worth descending; the Player row is
+    // bold with a (You) tag.
+    const people = (S.hnwi || []).map(h => ({ name: h.name, you: false,
+      role: h.role === 'ceo' && h.co ? 'CEO of ' + coNameOf(h.co) + ' (' + tickerOf(h.co) + ')' : 'Professional investor',
+      cash: h.cash || 0, holdVal: hnwiHoldVal(h), nw: hnwiNW(h),
+      held: Object.entries(h.hold || {}).filter(kv => kv[1] > 0).map(kv => tickerOf(kv[0]) + ' ' + kv[1].toLocaleString()).join(', ') || '—' }));
+    people.push({ name: (S.plName || 'You') + ' (You)', you: true,
+      role: S.ctrl ? 'CEO of ' + coNameOf(S.ctrl) + ' (' + tickerOf(S.ctrl) + ')' : 'Professional investor',
+      cash: S.pCash || 0, holdVal: pHoldVal(), nw: pNW(),
+      held: Object.entries(S.pHold || {}).filter(kv => kv[1] > 0).map(kv => tickerOf(kv[0]) + ' ' + kv[1].toLocaleString()).join(', ') || '—' });
+    people.sort((a, b) => b.nw - a.nw);
+    const nm = p => p.you ? '<b>' + p.name + '</b>' : p.name;
+    const p1 = people.map((p, i) => tr((i + 1) + '. ' + nm(p), p.role, fmt(p.cash))).join('');
+    const p2 = people.map((p, i) => tr((i + 1) + '. ' + nm(p), fmt(p.holdVal), '<b>' + fmt(p.nw) + '</b>', p.held)).join('');
+    return '<div class="card sc"><h3>High-Net-Worth Investors (HNWIs) — ' + people.length + ' incl. You, ranked by net worth ' + helpBtn('mkt-hnwi') + '</h3>'
       + '<div class="mut"' + helpHide('mkt-hnwi') + '>Nine are the CEOs of the other nine companies; five are professional investors. They trade like you do — they buy when a price is below book value (95% of net worth/share), sell above book plus a premium (115%), and buy aggressively toward a takeover when a price is below 85% of book value and they already hold 30%+ (at most 20,000 shares of one company per month, so takeovers are real but rare). Their CEO pay, bonuses and dividends land in their personal cash. A professional investor who gains 51%+ of a company becomes its CEO — including taking YOUR seat, which ousts you.</div>'
       + '<div class="tbl-pg"><button class="g ' + (hnwiPg === 0 ? 'on' : '') + '" onclick="hnwiPg=0;render()">Role · Cash</button><button class="g ' + (hnwiPg === 1 ? 'on' : '') + '" onclick="hnwiPg=1;render()">Holdings · Net Worth</button><span class="mut">Showing: ' + (hnwiPg === 0 ? 'Role · Cash' : 'Holdings · Net Worth') + ' — first column frozen (sticky)</span></div>'
       + (hnwiPg === 0 ? '<table><tr><th>Investor</th><th>Role</th><th>Personal cash</th></tr>' + p1 + '</table>' : '<table><tr><th>Investor</th><th>Holdings (market value)</th><th>Personal net worth</th><th>Holdings</th></tr>' + p2 + '</table>')
@@ -22551,6 +23796,7 @@ function monthly() {
   }
   function eqMaxDollars() { return S.ctrl ? Math.max(0, eqCapLeft(S.ctrl)) : 0; } // v31 J14: the Annual Issuance Cap remaining (gross) — the GP-issue $ slider runs 0–100% of this
   function mkt() {
+    sanitizeCoSelectors(); // v40: never render a stale delisted target
     if (buyEntity !== 'me' && buyEntity !== S.ctrl) buyEntity = 'me'; // v27: a stale purchase entity (e.g. the old company after a resignation) must never direct a buy — the entity is always 'me' or the company the Player currently controls
     // v26 G: the personal finance cards (personal finance stats, Personal Balance
     // Sheet, Personal Income Statement, personal loans, Your portfolio) moved to the
@@ -22691,6 +23937,7 @@ function monthly() {
     return '<table>' + tr('Cash and cash equivalents', fmt(b.cash)) + tr('Restricted replacement reserves', fmt(b.reserveCash || 0)) + tr('Completed properties (market value; ' + b.bldgCount + ' bldgs)', fmt(b.marketProp)) + tr('Construction in progress', fmt(b.ci)) + tr('Vacant land (fair market value)', fmt(b.marketLand)) + tr('Investments in other companies (at prior-month market value)', fmt(b.inv || 0)) + tr('<b>Total assets (market value)</b>', '<b>' + fmt(marketTotAssets) + '</b>') + tr('Non-recourse secured debt', fmt(b.secDebt || 0)) + tr('Portfolio-Level Recourse Unsecured Debt', fmt(b.unsecDebt || 0)) + tr('<b>Total debt</b>', '<b>' + fmt(b.totDebt) + '</b>') + tr('Contributed capital', fmt(b.contributedCapital)) + tr('Retained earnings' + (v.id === 'p' ? '' : ' (derived)'), fmt(b.retainedEarnings)) + tr('Mark-to-market adjustment (market − book)', fmt(mtm)) + tr('<b>Net worth (Non-GAAP market value)</b>', '<b>' + fmt(marketTotAssets - b.totDebt) + '</b>') + '</table>';
   }
   function rank() {
+    sanitizeCoSelectors(); // v40
     const yr = yrN();
     const raw = [{
       id: 'p', name: playerName() + (S.bk ? ' (bankrupt)' : ''), cash: S.cash, reserveCash: S.reserveCash || 0, debt: debt(), sec: mortSum(),
@@ -22734,6 +23981,7 @@ function monthly() {
         + tr('Units', v.bu.reduce((t, b) => t + b.u, 0))
         + tr('Cash', fmt(v.cash))
         + tr('Total debt', fmt(v.debt))
+        + tr('Stock holdings', (() => { const hold = coHoldOf(v.id); const rows = Object.entries(hold).filter(kv => kv[1] > 0).map(kv => coNameOf(kv[0]) + ' (' + tickerOf(kv[0]) + '): ' + kv[1].toLocaleString() + ' shares (' + pc(kv[1] / Math.max(1, sharesOut(kv[0])), 1) + ')'); return rows.length ? rows.join('<br>') : '— none —'; })()) // v40 (Yang, 12 Dec 2026): what stock each company owns, on the Companies sub-tab
         + tr('Non-recourse secured debt', fmt(v.sec || 0))
         + tr('Portfolio-Level Recourse Unsecured Debt', fmt(v.debt - (v.sec || 0)))
         + '</table></div>'
@@ -22749,7 +23997,7 @@ function monthly() {
       + [['leaderboard', 'Leaderboard'], ['overview', 'Overview'], ['is', 'Income Statement'], ['bs', 'Balance Sheet']].filter(x => x[0] === 'leaderboard' || v).map(x => '<button class="g ' + (rankTab === x[0] ? 'on' : '') + '" onclick="rankTab=\'' + x[0] + '\';render()">' + x[1] + '</button>').join('')
       + '</div>'
       + (rankTab === 'leaderboard'
-        ? `<div class="card sc"><h3>Competitor &amp; Player Ranking ${helpBtn('rank-about')} (Companies By Non-GAAP Market Value Net Worth — The $1B Win Is Now PERSONAL Net Worth)</h3><div class="tbl-pg"><button class="g ${lbPg === 0 ? 'on' : ''}" onclick="lbPg=0;render()">Net Worth · Buildings · Units</button><button class="g ${lbPg === 1 ? 'on' : ''}" onclick="lbPg=1;render()">Net Worth · Cash · Debt</button><span class="mut">Showing: ${lbPg === 0 ? 'Net Worth · Buildings · Units' : 'Net Worth · Cash · Debt'} — first column frozen (sticky)</span></div><table><tr><th>Player</th><th>Net worth (Market)</th>${lbPg === 0 ? '<th>Buildings</th><th>Units</th>' : '<th>Cash</th><th>Debt</th>'}</tr>${R.map((e, i) => tr((i + 1) + '. ' + '<button class="g" onclick="viewP=\'' + e.id + '\';rankTab=\'overview\';render()"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + CC[e.id] + ';margin-right:5px"></span>' + e.name + '</button>', ...((lbPg === 0) ? ['<b>' + fmt(e.eq) + '</b>', e.bu.length, e.bu.reduce((t, b) => t + b.u, 0)] : ['<b>' + fmt(e.eq) + '</b>', fmt(e.cash), fmt(e.debt)]))).join('')}</table><div class="mut" style="margin-top:6px"' + helpHide('rank-about') + '>Ranked by Net Worth on the Non-GAAP Market Value Balance Sheet (completed buildings at stabilized NOI ÷ cap rate; vacant land at fair market value). Select a player to view their Overview, Income Statement and Balance Sheet.</div></div>`
+        ? `<div class="card sc"><h3>Competitor &amp; Player Ranking ${helpBtn('rank-about')} (Companies By Non-GAAP Market Value Net Worth — The $1B Win Is Now PERSONAL Net Worth)</h3><div class="tbl-pg"><button class="g ${lbPg === 0 ? 'on' : ''}" onclick="lbPg=0;render()">Net Worth · Buildings · Units</button><button class="g ${lbPg === 1 ? 'on' : ''}" onclick="lbPg=1;render()">Net Worth · Cash · Debt</button><span class="mut">Showing: ${lbPg === 0 ? 'Net Worth · Buildings · Units' : 'Net Worth · Cash · Debt'} — first column frozen (sticky)</span></div><table><tr><th>Player</th><th>Net worth (Market)</th>${lbPg === 0 ? '<th>Buildings</th><th>Units</th>' : '<th>Cash</th><th>Debt</th>'}</tr>${(() => { const row = (e, i) => tr((i + 1) + '. ' + '<button class="g" onclick="viewP=\'' + e.id + '\';rankTab=\'overview\';render()"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + CC[e.id] + ';margin-right:5px"></span>' + e.name + '</button>', ...((lbPg === 0) ? ['<b>' + fmt(e.eq) + '</b>', e.bu.length, e.bu.reduce((t, b) => t + b.u, 0)] : ['<b>' + fmt(e.eq) + '</b>', fmt(e.cash), fmt(e.debt)])); const listed = R.filter(e => !isDefunctCo(e.id)), defunct = R.filter(e => isDefunctCo(e.id)); return '<tr><th colspan="4">Listed Company (' + listed.length + ')</th></tr>' + listed.map(row).join('') + (defunct.length ? '<tr><th colspan="4">Defunct Company — bankrupt/delisted 5+ years (' + defunct.length + ')</th></tr>' + defunct.map(row).join('') : ''); })()}</table><div class="mut" style="margin-top:6px"' + helpHide('rank-about') + '>Ranked by Net Worth on the Non-GAAP Market Value Balance Sheet (completed buildings at stabilized NOI ÷ cap rate; vacant land at fair market value). Select a player to view their Overview, Income Statement and Balance Sheet.</div></div>`
         : rankTab === 'overview' ? viewRow + overviewCard
         : rankTab === 'is' ? viewRow + `<div class="card sc"><h3>${v.name}${v.pers ? ' (' + v.pers + ')' : ''}: Income Statement ${helpBtn('rank-lastmo')}</h3>` + isPg + `<table><tr><th></th>${isHeads}</tr>${isRows([lmShown, v.ytd, v.py, v.py2, ltmAcc(v.id), runRate(v.bu, v.id)], rankPg === 0 ? [0, 1, 2] : [3, 4, 5])}</table><div class="mut" style="margin-top:6px"' + helpHide('rank-lastmo') + '>Last-month figures are public only after the quarterly earnings release (next release at the quarter end); YTD, prior years, LTM and run-rate are always visible. Your own company keeps full visibility on the Finance tab.</div></div>`
         : viewRow + `<div class="card sc"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap"><h3>${v.name}: Balance Sheet (${rankBsBasis === 'nongaap' ? 'Non-GAAP Market Value' : 'GAAP Historical Cost'})</h3><div class="row"><button class="g ${rankBsBasis === 'gaap' ? 'on' : ''}" onclick="rankBsBasis='gaap';render()">GAAP (Historical Cost)</button><button class="g ${rankBsBasis === 'nongaap' ? 'on' : ''}" onclick="rankBsBasis='nongaap';render()">Non-GAAP (Market Value)</button></div></div>${rankBsTable(v)}</div>`); // v31 J5 (item 9): the Competitor Balance Sheet now has the same GAAP / Non-GAAP toggle as the Finance tab (was Non-GAAP only)
@@ -23087,6 +24335,7 @@ function monthly() {
       tr('City-wide vacancy rate', '1 − demand ÷ supply (upzoning triggers after 6 mos <2%)', '<b>' + pc(s.cv, 2) + '</b>'),
       tr('Upzoning & Air Rights status', 'Low-vacancy streak (<2%): ' + (s.lowVacMonths || 0) + ' / 6 mos', s.lastUpzone != null ? 'Active (last passed ' + monthLabel(s.lastUpzone) + ')' : 'Pending (<2% vacancy trigger)'),
       tr('Market asking rent', 'Grows at ' + pc(s.rg, 2) + '/yr (start ' + fmt(s.mkt0) + '/mo)', '<b>' + fmt(s.mkt) + '/unit/mo</b>'),
+      tr('Cost of living index (30-yr)', (() => { const c = costOfLivingIndex(); return 'Cumulative rent ' + pc(c.cumRent, 1) + ' vs inflation ' + pc(c.cumInfl, 1) + ' over ' + c.months + ' mo — population-growth multiplier ' + c.mult.toFixed(2) + 'x'; })(), '<b>' + costOfLivingIndex().index.toFixed(3) + '</b>'), // v40 (Yang, 12 Dec 2026)
       tr('Effective market rent', 'Asking rent × (1 − city vacancy rate)', fmt(effMarketRent) + '/unit/mo'),
       tr('Risk-free benchmark rate', 'Mean-reverts toward ' + pc(A.base - 0.025, 2) + ' real + inflation + 1.0% × eco', pc(s.base, 2)),
       tr('Credit spread & loan rates', 'Spread: ' + pc(s.spr, 2) + ' · Secured mortgage: ' + pc(s.base + s.spr + A.mortPrem, 2), 'Unsecured: ' + pc(s.base + s.spr, 2)),
@@ -23101,7 +24350,7 @@ function monthly() {
       tr('Avg completed value $/Unit', 'Stabilized NOI ÷ age-adjusted cap rate', fmt(avgVal()))
     ];
     const statShown = econStatsPg === 0 ? statRows.slice(0, 15) : statRows.slice(15); // v29 FIX (verifier-found): the Current Macroeconomic Statistics table was 3 columns but 1,816px wide — its middle (explanation) column never wrapped, so all 30 rows forced one enormous table. It is now paged by ROWS (15 + 15, econStatsPg) on top of the phone wrap fix; each page fits the card.
-    const statPgHtml = '<div class="tbl-pg"><button class="g ' + (econStatsPg === 0 ? 'on' : '') + '" onclick="econStatsPg=0;render()">Economy · Jobs · Housing</button><button class="g ' + (econStatsPg === 1 ? 'on' : '') + '" onclick="econStatsPg=1;render()">Rates · Tax · Land · Costs</button><span class="mut">Showing: ' + (econStatsPg === 0 ? 'Economy · Jobs · Housing' : 'Rates · Tax · Land · Costs') + ' — rows ' + (econStatsPg === 0 ? '1–15' : '16–30') + ' of 30</span></div>';
+    const statPgHtml = '<div class="tbl-pg"><button class="g ' + (econStatsPg === 0 ? 'on' : '') + '" onclick="econStatsPg=0;render()">Economy · Jobs · Housing</button><button class="g ' + (econStatsPg === 1 ? 'on' : '') + '" onclick="econStatsPg=1;render()">Rates · Tax · Land · Costs</button><span class="mut">Showing: ' + (econStatsPg === 0 ? 'Economy · Jobs · Housing' : 'Rates · Tax · Land · Costs') + ' — rows ' + (econStatsPg === 0 ? '1–15' : '16–31') + ' of 31</span></div>';
     const statCardHtml = '<div class="card sc"><h3>Current Macroeconomic Statistics</h3>' + statPgHtml + '<table>' + statShown.join('') + '</table></div>';
     let eh = renderHistoryCharts() // v21 E: the 30-Year Historical Trajectory is first — above Market Statistics, Demand Generators and Historical Data
       + '<div class="card"><div class="row acc-head"><button class="g acc-toggle" onclick="econOpen.stats=!econOpen.stats;render()">' + (econOpen.stats ? '▾' : '▸') + ' Market Statistics</button></div>' + (econOpen.stats ? statCardHtml : '') + '</div>'
