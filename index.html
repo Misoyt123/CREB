@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script>
-    // PWA: register the offline service worker (v42 build).
+    // PWA: register the offline service worker (v43 build).
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('./sw.js').catch(function (e) { console.warn('SW registration failed:', e); });
@@ -1161,9 +1161,42 @@ console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated 
    fountain jet — and merge only within their animated root,
    so nothing that moves is frozen into a static blob.
    Hidden detail (quality-shed groups) is never merged into
-   a visible mesh. Instanced meshes stay instanced.
-   SM.unbatch(root) reverses the merge; SM.restore also
-   restores descriptors.
+   a visible mesh. SM.unbatch(root) reverses the merge;
+   SM.restore also restores descriptors.
+
+   v43 instanced-mesh dedup (Yang, 13 Dec 2026): instanced
+   meshes no longer stay individual (~1.3k in the fixed city
+   at Low — the v42 draw-call regression vs v41). SM.apply
+   carries an instanced part's descriptor colour x seeded
+   variation tint in instanceColour (times any authored
+   instance colour) instead of baking it into cloned
+   geometry; the geometry colour attribute keeps only the
+   authored vertex colour (or white), so identical instanced
+   geometry stays identical across buildings. SM.batch then
+   groups static visible instanced meshes by shared bucket +
+   geometry content hash (+ cast/receive/renderOrder and the
+   host's chunk partition) across buildings and combines
+   them into one InstancedMesh per group, instance matrices
+   rebased into the merge root and per-instance colours
+   carried over — the v41 batcher's combining, on buckets.
+   Instanced meshes inside an animated subtree below the
+   batch root are excluded from dedup (they stay individual,
+   as before); hidden / quality-shed (count 0) instanced
+   meshes never merge. SM.restore puts authored instance
+   colours back (or removes a compile-created instanceColour
+   buffer) so singleton quality swaps see the authored mesh.
+
+   v43 white ground/trees fix (Yang reported on v42): the
+   only instanceColor-carrying meshes in v42 (parcel slabs +
+   host tree canopies) compiled onto the shared 'matte'
+   bucket shared with hundreds of plain meshes, and in the
+   game renderer that shared bucket dropped instanceColor —
+   white slabs, white canopies (data correct in-scene; a
+   bucket clone / fresh material restored v41 colours).
+   Instanced meshes therefore compile onto a dedicated
+   '|instColor' bucket variant (bucketFor(desc, true)), never
+   shared with plain meshes — which also makes every deduped
+   instanced mesh (tint in instanceColour) render its tint.
    ============================================================ */
 window.SM = (function () {
   "use strict";
@@ -1319,13 +1352,18 @@ window.SM = (function () {
     return m;
   }
 
-  function bucketFor(desc) {
+  function bucketFor(desc, instColor) {
     var lit = litProfile(desc);
     var litKey = lit ? "|" + lit.key : "";
+    /* v43: instanceColor-carrying instanced meshes get a
+       dedicated bucket variant, never shared with plain
+       meshes (shared bucket dropped instanceColor in the
+       game renderer — white slabs/canopies on v42). */
+    var icKey = instColor ? "|instColor" : "";
     var key, m;
 
     if (desc.isLineBasicMaterial) {
-      key = "line" + (desc.transparent ? "|t" + Math.round(desc.opacity * 100) / 100 : ""); // v42: exact opacity
+      key = "line" + (desc.transparent ? "|t" + Math.round(desc.opacity * 100) / 100 : "") + icKey; // v42: exact opacity
       m = buckets.get(key);
       if (!m) m = makeBucket(key, function () {
         return new THREE.LineBasicMaterial({ transparent: !!desc.transparent, opacity: desc.opacity });
@@ -1337,10 +1375,10 @@ window.SM = (function () {
       var blend = desc.blending === THREE.AdditiveBlending ? "|add" : "";
       if (desc.map) {
         key = "basicTex|" + textureKey(desc.map) + (desc.transparent ? "|t" + Math.round(desc.opacity * 100) / 100 : "") +
-          (desc.depthWrite === false ? "|dw0" : "") + (desc.side === THREE.DoubleSide ? "|DS" : "") + blend + litKey;
+          (desc.depthWrite === false ? "|dw0" : "") + (desc.side === THREE.DoubleSide ? "|DS" : "") + blend + litKey + icKey;
       } else {
         key = "basic" + (desc.transparent ? "|t" + Math.round(desc.opacity * 100) / 100 : "") + // v42: exact opacity
-          (desc.depthWrite === false ? "|dw0" : "") + (desc.side === THREE.DoubleSide ? "|DS" : "") + blend + litKey;
+          (desc.depthWrite === false ? "|dw0" : "") + (desc.side === THREE.DoubleSide ? "|DS" : "") + blend + litKey + icKey;
       }
       m = buckets.get(key);
       if (!m) {
@@ -1363,7 +1401,7 @@ window.SM = (function () {
       var cc = (desc.clearcoat || 0) >= 0.4;
       var fence = (desc.roughness || 0) > 0.3; // chain-link: rough, metallic, DoubleSide
       key = (fence ? "fence" : "glass") + "|" + opQ + (cc ? "|cc" : "") +
-        (desc.depthWrite === false ? "|dw0" : "") + variantKey(desc) + litKey;
+        (desc.depthWrite === false ? "|dw0" : "") + variantKey(desc) + litKey + icKey;
       m = buckets.get(key);
       if (!m) {
         if (lit && lit.targetOpacity != null) lit.dayOpacity = opQ;
@@ -1385,7 +1423,7 @@ window.SM = (function () {
       key = "tex|" + textureKey(desc.map) +
         (desc.bumpMap ? "|bump" + textureKey(desc.bumpMap) : "") +
         (desc.emissiveMap ? "|emap" + textureKey(desc.emissiveMap) : "") +
-        "|" + clsT + variantKey(desc) + litKey;
+        "|" + clsT + variantKey(desc) + litKey + icKey;
       m = buckets.get(key);
       if (!m) {
         m = makeBucket(key, function () {
@@ -1403,7 +1441,7 @@ window.SM = (function () {
     }
 
     var cls = surfaceClass(desc.roughness, desc.metalness);
-    key = cls + variantKey(desc) + litKey;
+    key = cls + variantKey(desc) + litKey + icKey;
     m = buckets.get(key);
     if (!m) {
       m = makeBucket(key, function () {
@@ -1413,6 +1451,24 @@ window.SM = (function () {
         return applyVariant(mm, desc);
       }, lit);
       if (lit) { m.emissive.copy(lit.dayEmissive); m.emissiveIntensity = lit.dayEI; }
+    }
+    return m;
+  }
+
+  /* v43: '|instColor' variant of an already-compiled bucket
+     (for an instanced mesh that arrives with a plain bucket
+     material + authored instanceColor). Clone carries the
+     same renderer state + lit profile; setLit drives it via
+     the buckets map like every bucket. */
+  function instColorVariant(bucket) {
+    var key = bucket.userData.__smBucket + "|instColor";
+    var m = buckets.get(key);
+    if (!m) {
+      m = bucket.clone();
+      m.vertexColors = true;
+      m.userData.__smBucket = key;
+      m.userData.__smLit = bucket.userData.__smLit || null;
+      buckets.set(key, m);
     }
     return m;
   }
@@ -1469,6 +1525,7 @@ window.SM = (function () {
 
   /* ---------- apply: descriptors -> buckets + vertex colours ---------- */
   var geoSig = new WeakMap(); // geometry -> bake signature (shared-geometry guard)
+  var geoAuthoredColor = new WeakMap(); // v43: geometry -> authored colour array (captured before first bake)
   function bakeColor(geo, rgb, multiplyExisting) {
     var n = geo.attributes.position.count;
     var existing = geo.attributes.color;
@@ -1504,25 +1561,60 @@ window.SM = (function () {
       var mat = mesh.material;
       if (!mat) return;
       if (Array.isArray(mat)) { splitArrayMesh(mesh, mat, tint, cache, stats); return; }
-      if (mat.userData.__smBucket && !mat.userData.__smAuthoredColor) return; // already compiled
+      if (mat.userData.__smBucket && !mat.userData.__smAuthoredColor) {
+        /* v43: already compiled — but an instanced mesh carrying
+           instanceColor must not sit on a plain shared bucket
+           (white ground/trees); move it to the variant. */
+        if (mesh.isInstancedMesh && mesh.instanceColor &&
+            String(mat.userData.__smBucket).indexOf("|instColor") < 0) {
+          mesh.material = instColorVariant(mat);
+        }
+        return;
+      }
       var rec = mesh.userData.__smRec;
       if (!rec) {
         rec = mesh.userData.__smRec = {
           desc: mat, geo: mesh.geometry,
           geoColor: (mesh.geometry.attributes.color && !geoSig.has(mesh.geometry))
             ? mesh.geometry.attributes.color.array.slice() : null,
-          clonedGeo: false
+          clonedGeo: false,
+          /* v43: authored instance colours, captured once so a
+             re-apply (dusk descriptor swap) recomputes from the
+             authored values instead of multiplying twice, and
+             SM.restore can put them back exactly. */
+          instColorOrig: (mesh.isInstancedMesh && mesh.instanceColor)
+            ? mesh.instanceColor.array.slice() : null,
+          instColorCreated: false
         };
       } else {
         rec.desc = mat; // dusk swap (Galleria windows): current descriptor wins
       }
       /* animated bucket: material stays, only the colour bakes */
-      var bucket = mat.userData.__smBucket ? mat : bucketFor(mat);
+      /* v43: every compiled instanced mesh carries instanceColour
+         (authored and/or descriptor x tint), so it compiles onto
+         the '|instColor' bucket variant. Animated buckets keep
+         their identity (tick code mutates them; no instanced
+         animated-bucket mesh exists in the game). */
+      var bucket = mat.userData.__smBucket ? mat : bucketFor(mat, !!mesh.isInstancedMesh);
       var rgb = descColor(mat, tint, cache);
       var authoredVC = mat.userData.__smBucket ? !!mat.userData.__smAuthoredVertexColors : !!mat.vertexColors; // v42
-      var sig = bucket.userData.__smBucket + "|" + rgb.map(function (v) { return v.toFixed(4); }).join(",") +
-        (authoredVC ? "|vc" : "");
+      /* v43: an instanced part's descriptor colour x tint rides
+         in instanceColour (below), NOT in geometry colour — the
+         geometry keeps only authored vertex colour (or white),
+         so its bake signature carries no colour/tint and the
+         same geometry stays shareable/groupable across
+         buildings. The rendered product is unchanged:
+         vertexColour x instanceColour = (authored VC) x
+         (descriptor x tint x authored instance colour), exactly
+         the v42 baked product. */
+      var sig = mesh.isInstancedMesh
+        ? "inst|" + (authoredVC ? "vc" : "white")
+        : bucket.userData.__smBucket + "|" + rgb.map(function (v) { return v.toFixed(4); }).join(",") +
+          (authoredVC ? "|vc" : "");
       var geo = mesh.geometry;
+      if (!geoAuthoredColor.has(geo)) {
+        geoAuthoredColor.set(geo, geo.attributes.color ? geo.attributes.color.array.slice() : null);
+      }
       if (geoSig.has(geo) && geoSig.get(geo) !== sig) {
         /* geometry shared with a differently-coloured part: clone before baking.
            On a re-apply (the Galleria's dusk descriptor swap) the mesh may
@@ -1532,14 +1624,49 @@ window.SM = (function () {
            mixed design/batch/dusk cycle. */
         if (rec.cloneGeo && geo === rec.cloneGeo) geo.dispose();
         geo = geo.clone();
+        /* v43: an instanced clone must start from the AUTHORED
+           vertex colours, not a colour another part baked into
+           the shared geometry (else authored-VC instanced parts
+           would square the descriptor colour). */
+        var authoredCol = geoAuthoredColor.get(rec.geo) || rec.geoColor;
+        if (mesh.isInstancedMesh && authoredCol && geo.attributes.color &&
+            authoredCol.length === geo.attributes.color.array.length) {
+          geo.setAttribute("color", new THREE.BufferAttribute(authoredCol.slice(), 3));
+        }
         mesh.geometry = geo;
         rec.clonedGeo = true;
         rec.cloneGeo = geo;
         rec.geoColor = geo.attributes.color ? geo.attributes.color.array.slice() : null;
       }
       if (geoSig.get(geo) !== sig) {
-        bakeColor(geo, rgb, authoredVC); // v42: see __smAuthoredVertexColors
+        /* v43: instanced geometry bakes white (x authored VC);
+           colour x tint goes to instanceColour below. */
+        bakeColor(geo, mesh.isInstancedMesh ? [1, 1, 1] : rgb, authoredVC); // v42: see __smAuthoredVertexColors
         geoSig.set(geo, sig);
+      }
+      if (mesh.isInstancedMesh) {
+        /* v43: instanceColour = descriptor colour x tint x
+           authored instance colour, for the FULL instance
+           buffer capacity (instanceMatrix.count), so a later
+           quality count change within capacity (quality-shed
+           thinning compacts into the same buffer) keeps every
+           instance coloured. An existing authored buffer is
+           written in place — never resized (WebGL forbids
+           resizing a rendered buffer). */
+        var cap = mesh.instanceMatrix ? mesh.instanceMatrix.count : mesh.count;
+        var orig = rec.instColorOrig;
+        if (!mesh.instanceColor) {
+          mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+          rec.instColorCreated = true;
+        }
+        var arr = mesh.instanceColor.array;
+        var n = Math.min(cap, Math.floor(arr.length / 3));
+        for (var ii = 0; ii < n; ii++) {
+          var br = 1, bg = 1, bb = 1;
+          if (orig && ii * 3 + 2 < orig.length) { br = orig[ii * 3]; bg = orig[ii * 3 + 1]; bb = orig[ii * 3 + 2]; }
+          arr[ii * 3] = rgb[0] * br; arr[ii * 3 + 1] = rgb[1] * bg; arr[ii * 3 + 2] = rgb[2] * bb;
+        }
+        mesh.instanceColor.needsUpdate = true;
       }
       mesh.material = bucket;
       stats.meshes++;
@@ -1646,10 +1773,51 @@ window.SM = (function () {
     return out;
   }
 
+  /* Content hash of a geometry (v43, after the v41 batcher):
+     instanced geometries are distinct objects per building
+     (asset collectors create one per placement) with identical
+     contents, so dedup groups by content, not identity.
+     FNV-1a over sorted attribute + index bytes, plus draw
+     range / groups shape; cached per batch pass. */
+  function geometryHash(geo, cache) {
+    var h = cache.get(geo);
+    if (h) return h;
+    var x = 0x811c9dc5;
+    function mix(arr) {
+      var words = new Uint32Array(arr.buffer, arr.byteOffset, Math.floor(arr.byteLength / 4));
+      for (var i = 0; i < words.length; i++) { x ^= words[i]; x = Math.imul(x, 0x01000193); }
+      var tail = arr.byteLength % 4;
+      if (tail) {
+        var bytes = new Uint8Array(arr.buffer, arr.byteOffset + arr.byteLength - tail, tail);
+        for (var j = 0; j < tail; j++) { x ^= bytes[j]; x = Math.imul(x, 0x01000193); }
+      }
+    }
+    Object.keys(geo.attributes).sort().forEach(function (name) {
+      var at = geo.attributes[name];
+      x ^= at.itemSize; x = Math.imul(x, 0x01000193);
+      for (var c = 0; c < name.length; c++) { x ^= name.charCodeAt(c); x = Math.imul(x, 0x01000193); }
+      if (at.array && at.array.buffer) mix(at.array);
+    });
+    if (geo.index && geo.index.array) mix(geo.index.array);
+    var dr = geo.drawRange || {};
+    h = (x >>> 0).toString(36) + ":" + (geo.attributes.position ? geo.attributes.position.count : 0) +
+      ":" + (geo.index ? geo.index.count : 0) +
+      ":" + (dr.start || 0) + "," + (dr.count === Infinity || dr.count == null ? "inf" : dr.count) +
+      ":" + (geo.groups ? geo.groups.map(function (g) { return g.start + "+" + g.count + "@" + g.materialIndex; }).join(";") : "");
+    cache.set(geo, h);
+    return h;
+  }
+
   /* Merge static visible bucket geometry by bucket. Animated
      subtrees merge only within their animated root; hidden
-     detail never merges; instanced and (by default)
-     transparent meshes stay individual. opts:
+     detail never merges; transparent meshes stay individual
+     by default. v43: static visible instanced meshes dedup
+     across buildings (see the header) — grouped by bucket +
+     geometry content hash + cast/receive/renderOrder + chunk,
+     combined into one InstancedMesh per group. Instanced
+     meshes inside an animated subtree below the batch root
+     stay individual (animated parts keep animating), as do
+     hidden and count-0 (quality-shed) instanced meshes. opts:
        exclude: [roots to skip]
        chunkOf: fn(worldPos) -> string, extra merge partition
                 (host context merges per city block)
@@ -1657,24 +1825,29 @@ window.SM = (function () {
                 parcel rings in host context
        includeTransparent: also merge transparent glass (per
                 bucket, depthWrite preserved; sorting becomes
-                triangle order within the merged mesh) */
+                triangle order within the merged mesh)
+       stats: optional object filled with dedup counts
+                {instancedSources, instancedMerged,
+                 instancedGroups, instancedKept} */
   function batch(root, opts) {
     opts = opts || {};
     var exclude = opts.exclude || [];
     root.updateMatrixWorld(true);
     var groups = new Map(); // key -> {bucket, mergeRoot, items, cast, recv}
+    var instGroups = new Map(); // v43 dedup: key -> {bucket, geo, mergeRoot, items, cast, recv, renderOrder, frustumCulled}
+    var geoHashCache = new Map();
     var wp = new THREE.Vector3();
     (function walk(node, mergeRoot, visible, excluded) {
       var ex = excluded || exclude.indexOf(node) >= 0;
       var vis = visible && node.visible !== false;
       var mr = node.userData.__smAnimated ? node : mergeRoot;
-      if (!ex && vis && node.isMesh && !node.isInstancedMesh && node.material &&
+      if (!ex && vis && node.isMesh && node.material &&
           !Array.isArray(node.material) && node.material.userData.__smBucket &&
           !node.userData.__smMerged && !node.userData.__smNoBatch) {
         var m = node.material;
         var transparentOk = !m.transparent || opts.includeTransparent ||
           (opts.includeTransparentDepthWriteFalse && m.depthWrite === false);
-        if (transparentOk) {
+        if (transparentOk && !node.isInstancedMesh) {
           var chunk = "";
           if (opts.chunkOf) { node.getWorldPosition(wp); chunk = "@" + opts.chunkOf(wp); }
           var key = mr.uuid + "|" + m.uuid + "|ro" + (node.renderOrder || 0) + chunk;
@@ -1683,6 +1856,27 @@ window.SM = (function () {
           g.items.push(node);
           g.cast = g.cast || node.castShadow;
           g.recv = g.recv || node.receiveShadow;
+        } else if (transparentOk && node.isInstancedMesh && mr === root && node.count > 0) {
+          /* v43 dedup candidate: static (not inside an animated
+             subtree below the batch root — mr === root; a batch
+             root that is itself animated still dedups within
+             itself, mirroring regular merging), visible,
+             non-empty. Grouped by bucket + geometry content +
+             shadow flags + renderOrder + chunk, so a combined
+             mesh renders exactly what its sources rendered. */
+          var ichunk = "";
+          if (opts.chunkOf) { node.getWorldPosition(wp); ichunk = "@" + opts.chunkOf(wp); }
+          var ikey = mr.uuid + "|" + m.uuid + "|" + geometryHash(node.geometry, geoHashCache) +
+            "|" + (node.castShadow ? 1 : 0) + (node.receiveShadow ? 1 : 0) +
+            "|ro" + (node.renderOrder || 0) + ichunk;
+          if (!instGroups.has(ikey)) instGroups.set(ikey, {
+            bucket: m, geo: node.geometry, mergeRoot: mr, items: [],
+            cast: !!node.castShadow, recv: !!node.receiveShadow,
+            renderOrder: node.renderOrder || 0, frustumCulled: node.frustumCulled !== false
+          });
+          var ig = instGroups.get(ikey);
+          ig.items.push(node);
+          ig.frustumCulled = ig.frustumCulled && node.frustumCulled !== false;
         }
       }
       node.children.slice().forEach(function (ch) { walk(ch, mr, vis, ex); });
@@ -1706,6 +1900,58 @@ window.SM = (function () {
       g.mergeRoot.add(merged);
       records.push({ merged: merged, originals: originals });
     });
+    /* v43: combine each instanced group (2+ sources) into one
+       InstancedMesh under the merge root. Instance matrices are
+       rebased into merge-root space (root-relative, so a moving
+       batch root — a car group — carries its combined mesh
+       exactly as it carried the sources); per-instance colours
+       (descriptor x tint x authored, set by SM.apply) copy
+       across, white where a source had none. The combined mesh
+       borrows the representative source geometry (content-
+       identical across the group by hash) — unbatch must not
+       dispose it (see unbatch). Singleton groups stay
+       individual: combining one mesh saves nothing. */
+    var instStats = { instancedSources: 0, instancedMerged: 0, instancedGroups: 0, instancedKept: 0 };
+    var tmpM = new THREE.Matrix4(), tmpC = new THREE.Color();
+    instGroups.forEach(function (g) {
+      if (g.items.length < 2) { instStats.instancedKept += g.items.length; return; }
+      var total = 0;
+      g.items.forEach(function (mesh) { total += mesh.count; });
+      var im = new THREE.InstancedMesh(g.geo, g.bucket, total);
+      im.castShadow = g.cast; im.receiveShadow = g.recv;
+      im.renderOrder = g.renderOrder; im.frustumCulled = g.frustumCulled;
+      inv.copy(g.mergeRoot.matrixWorld).invert();
+      var n = 0;
+      g.items.forEach(function (mesh) {
+        rel.multiplyMatrices(inv, mesh.matrixWorld);
+        for (var i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, tmpM);
+          tmpM.premultiply(rel);
+          im.setMatrixAt(n, tmpM);
+          if (mesh.instanceColor) mesh.getColorAt(i, tmpC); else tmpC.setRGB(1, 1, 1);
+          im.setColorAt(n, tmpC);
+          n++;
+        }
+      });
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      if (typeof im.computeBoundingSphere === "function") im.computeBoundingSphere();
+      im.userData.__smMerged = true;
+      im.userData.__smInstMerged = true;
+      var originals = g.items.map(function (mesh) { return { mesh: mesh, parent: mesh.parent }; });
+      originals.forEach(function (o) { if (o.parent) o.parent.remove(o.mesh); });
+      g.mergeRoot.add(im);
+      records.push({ merged: im, originals: originals, instanced: true });
+      instStats.instancedSources += g.items.length;
+      instStats.instancedMerged++;
+      instStats.instancedGroups++;
+    });
+    if (opts.stats) {
+      opts.stats.instancedSources = (opts.stats.instancedSources || 0) + instStats.instancedSources;
+      opts.stats.instancedMerged = (opts.stats.instancedMerged || 0) + instStats.instancedMerged;
+      opts.stats.instancedGroups = (opts.stats.instancedGroups || 0) + instStats.instancedGroups;
+      opts.stats.instancedKept = (opts.stats.instancedKept || 0) + instStats.instancedKept;
+    }
     batchRecords.set(root, records);
     return records.length;
   }
@@ -1714,7 +1960,12 @@ window.SM = (function () {
     for (var i = records.length - 1; i >= 0; i--) {
       var r = records[i];
       if (r.merged.parent) r.merged.parent.remove(r.merged);
-      r.merged.geometry.dispose();
+      /* v43: a combined InstancedMesh borrows its representative
+         source geometry — dispose only its own instance buffers,
+         never the shared geometry. A merged regular mesh owns
+         its geometry and disposes it as before. */
+      if (r.merged.isInstancedMesh) { if (typeof r.merged.dispose === "function") r.merged.dispose(); }
+      else r.merged.geometry.dispose();
       r.originals.forEach(function (o) { if (o.parent) o.parent.add(o.mesh); });
     }
     batchRecords.set(root, []);
@@ -1757,6 +2008,31 @@ window.SM = (function () {
         mesh.geometry = rec.geo;
       }
       rec.cloneGeo = null;
+      /* v43: put authored instance colours back exactly. A
+         compile-created instanceColour buffer is removed (and
+         its GPU buffer disposed) so a singleton's quality swap
+         — which compacts/thins instances and may raise count
+         again — sees the authored mesh, never a stale tint or
+         a too-short colour buffer. */
+      if (mesh.isInstancedMesh && (rec.instColorOrig || rec.instColorCreated)) {
+        if (rec.instColorOrig) {
+          if (mesh.instanceColor) {
+            var arr = mesh.instanceColor.array;
+            var nn = Math.min(arr.length, rec.instColorOrig.length);
+            for (var ii = 0; ii < nn; ii++) arr[ii] = rec.instColorOrig[ii];
+            mesh.instanceColor.needsUpdate = true;
+          }
+        } else if (mesh.instanceColor) {
+          /* this THREE build's BufferAttribute has no dispose
+             event, so dispose via the InstancedMesh itself
+             (frees instanceMatrix + instanceColour GPU buffers;
+             the matrix buffer re-uploads from its JS array on
+             next render) — dropping the reference alone would
+             orphan a GL buffer per singleton rebuild. */
+          if (typeof mesh.dispose === "function") mesh.dispose();
+          mesh.instanceColor = null;
+        }
+      }
       /* restore the authored colour attribute (or its absence) */
       if (rec.geo && rec.geo.attributes && rec.geo.attributes.position) {
         if (rec.geoColor) {
@@ -18626,7 +18902,25 @@ function monthly() {
      SM.restore() + the Galleria dusk re-compile keep working.
      Batching OFF renders the same compiled
      shared-material scene unmerged (faithful unbatched render —
-     it is no longer the exact v39 path, flagged). Dusk emissives
+     it is no longer the exact v39 path, flagged).
+     v43 (Yang, 13 Dec 2026): cross-building instanced-mesh
+     dedup fixes the v42 draw-call regression (batched calls had
+     risen above v41 because ~1.3k instanced meshes stayed
+     individual, their variation tint baked into cloned
+     geometry). SM.apply now carries an instanced part's
+     descriptor colour x seeded tint in instanceColour (geometry
+     colour keeps only authored vertex colour), and SM.batch
+     groups static visible instanced meshes by shared bucket +
+     geometry content hash (+ shadow flags/renderOrder/2x2
+     chunk) across buildings into one InstancedMesh per group —
+     the v41 combining, on buckets. Animated-subtree, hidden
+     and count-0 instanced meshes never dedup; the 3 singleton
+     originals still batch per group (restore/dusk records must
+     live under their own group — flagged, not changed).
+     Batching OFF renders the same compiled scene unmerged,
+     instanced tints included (instanceColour is set at compile
+     either way, so OFF stays a faithful unbatched render).
+     Dusk emissives
      run through SM.setLit (boost only while GI is ON); the
      Galleria window swap re-compiles its group on each dusk
      crossing. Singleton originals (Galleria/City Hall/Hospital)
@@ -19914,9 +20208,12 @@ function monthly() {
   // live under their own group, not cityGroup). Pick proxies
   // (hit proxies), delivery-fade frames and smoke puffs keep
   // their descriptor materials (their opacity is driven per
-  // frame) and never merge. Instanced meshes stay instanced
-  // and individual (dedup across buildings is a future option,
-  // not done). Chunk merging coarsens frustum culling and the
+  // frame) and never merge. v43: instanced meshes dedup across
+  // buildings inside SM.batch (bucket + geometry content hash
+  // + chunk; tint rides in instanceColour from SM.apply, so
+  // tinted buildings still combine) — animated-subtree, hidden
+  // and count-0 instanced meshes stay individual. Chunk
+  // merging coarsens frustum culling and the
   // shadow pass (rendered triangles up ~18-20% at Low/Medium
   // in the fixed city) and transparent-glass sorting (triangle
   // order within a chunk-merged mesh) — measured + pixel-
@@ -19924,7 +20221,7 @@ function monthly() {
   // the same compiled scene unmerged.
   function compileCity() {
     const t0 = performance.now();
-    const stats = { buckets: 0, arrayMats: 0, assetGroups: assetGroups.length, batched: batchOn(), compileMs: 0, chunkRecords: 0, singletonGroups: singletonOrigGroups.length };
+    const stats = { buckets: 0, arrayMats: 0, assetGroups: assetGroups.length, batched: batchOn(), compileMs: 0, chunkRecords: 0, singletonGroups: singletonOrigGroups.length, instancedSources: 0, instancedMerged: 0, instancedGroups: 0, instancedKept: 0 }; // v43: instanced dedup counts
     if (!cityGroup || typeof SM === 'undefined') return stats;
     const detected = detectAnimatedRoots();
     detected.roots.forEach(o => SM.tagAnimated(o));
@@ -19951,10 +20248,11 @@ function monthly() {
       stats.chunkRecords = SM.batch(cityGroup, {
         includeTransparent: true,
         exclude: singletonOrigGroups.concat(pickMeshes, frameGroups, smokeMeshes),
+        stats, // v43: dedup counts land in __batchStats.last
         chunkOf: wp => Math.max(0, Math.min(BATCH_CHUNKS - 1, Math.floor((wp.x + half) / chunkSize))) + ',' +
                        Math.max(0, Math.min(BATCH_CHUNKS - 1, Math.floor((wp.z + half) / chunkSize)))
       });
-      singletonOrigGroups.forEach(grp => SM.batch(grp, { includeTransparent: true, exclude: pickMeshes }));
+      singletonOrigGroups.forEach(grp => SM.batch(grp, { includeTransparent: true, exclude: pickMeshes, stats }));
     }
     stats.buckets = SM.bucketCount();
     stats.arrayMats = SM.assertNoArrayMaterials(cityGroup);
@@ -20169,7 +20467,7 @@ function monthly() {
     // The bulb keeps the shared lampMats emissive material, driven by
     // NIGHT in updateLights, so the glow at night is unchanged (the
     // emissive colour is the mockup's #ffc46b).
-    const lampMat = SM.animated('hostLamp', { color: new THREE.Color('#fff3cf'), emissive: new THREE.Color('#ffc46b'), emissiveIntensity: 0.25, roughness: 0.4 }); // v42 animated bucket (updateLights drives emissiveIntensity)
+    const lampMat = SM.animated('hostLamp|instColor', { color: new THREE.Color('#fff3cf'), emissive: new THREE.Color('#ffc46b'), emissiveIntensity: 0.25, roughness: 0.4 }); // v42 animated bucket (updateLights drives emissiveIntensity); v43 '|instColor' — dedicated to the instanced bulbs, never shared with plain meshes (white ground/trees fix)
     lampMats = [lampMat];
     const poleGeo = new THREE.CylinderGeometry(0.14, 0.18, 6.4, 8);
     const poleMat = SM.define({ color: new THREE.Color('#3a3f44'), roughness: 0.6, metalness: 0.6 });
